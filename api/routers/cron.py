@@ -126,9 +126,27 @@ async def daily_performance(
             if run_id == live_run.get("id"):
                 return live_run
             r = sb.table("tilt_portfolio_runs").select("*").eq("id", run_id).limit(1).execute()
-            if not r.data:
-                raise HTTPException(status_code=404, detail=f"Portfolio {run_id} live around {trade_date} no longer exists")
-            return r.data[0]
+            if r.data:
+                return r.data[0]
+            # The run was deleted. If it is the portfolio on the row just before
+            # trade_date, that row's end-of-day weights are its holdings going in.
+            if prev_row and prev_row["live_portfolio_id"] == run_id:
+                p = (sb.table("portfolio_performance")
+                       .select("live_portfolio_name, foundational_ticker, drifted_weights")
+                       .eq("date", prev_row["date"]).limit(1).execute()).data[0]
+                if p.get("drifted_weights"):
+                    from services.performance import fetch_profiles
+                    profiles = fetch_profiles([w["ticker"] for w in p["drifted_weights"]])
+                    return {
+                        "id":                  run_id,
+                        "name":                p["live_portfolio_name"],
+                        "foundational_ticker": p["foundational_ticker"],
+                        "portfolio":           [
+                            {"ticker": w["ticker"], "weight": w["weight"], **profiles.get(w["ticker"], {})}
+                            for w in p["drifted_weights"]
+                        ],
+                    }
+            raise HTTPException(status_code=404, detail=f"Portfolio {run_id} live around {trade_date} no longer exists")
 
         if next_row:
             next_run = run_by_id(next_row["live_portfolio_id"])

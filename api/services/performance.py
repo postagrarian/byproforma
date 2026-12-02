@@ -149,21 +149,33 @@ def rechain_cumulative(start: float, rows: list[dict]) -> list[tuple[str, float]
     return changed
 
 
-def _fmp_sector(ticker: str) -> tuple[str, str | None]:
+def _fmp_profile(ticker: str) -> tuple[str, dict]:
+    """Company name and sector for a ticker ({} if unavailable)."""
     try:
         key  = os.environ.get("FMP_API_KEY", "")
-        # v3 profile endpoint — stable API doesn't carry sector data reliably
         resp = requests.get(
-            f"https://financialmodelingprep.com/api/v3/profile/{ticker}",
-            params={"apikey": key},
+            f"{FMP_URL}/profile",
+            params={"symbol": ticker, "apikey": key},
             timeout=10,
         )
         data = resp.json()
         if isinstance(data, list) and data:
-            return ticker, data[0].get("sector")
+            return ticker, {"name": data[0].get("companyName") or "", "sector": data[0].get("sector")}
     except Exception as exc:
-        print(f"[performance] Sector fetch failed for {ticker}: {exc}")
-    return ticker, None
+        print(f"[performance] Profile fetch failed for {ticker}: {exc}")
+    return ticker, {}
+
+
+def fetch_profiles(tickers: list[str], max_workers: int = 10) -> dict[str, dict]:
+    """Batch-fetch {name, sector} for all tickers in parallel."""
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        return dict(pool.map(_fmp_profile, tickers))
+
+
+def _fmp_sector(ticker: str) -> tuple[str, str | None]:
+    # The v3 profile endpoint was retired by FMP; the stable one carries sector.
+    tk, profile = _fmp_profile(ticker)
+    return tk, profile.get("sector")
 
 
 def fetch_returns(tickers: list[str], today: str, yesterday: str,
