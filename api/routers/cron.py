@@ -69,7 +69,9 @@ async def daily_performance(
 
     trade_date: optional YYYY-MM-DD override for backfilling past days.
     When provided, the live_since same-day guard is skipped so inception
-    day can be replayed. Later rows are not recomputed — re-run them after.
+    day can be replayed. A date inside the recorded history is computed with
+    the portfolio that was live then, and the cumulative index of every later
+    row is re-chained (their daily returns are left as recorded).
     """
     secret = os.getenv("CRON_SECRET", "")
     if authorization != f"Bearer {secret}":
@@ -92,29 +94,54 @@ async def daily_performance(
 
     live_run = res.data[0]
 
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+    ET = ZoneInfo("America/New_York")
+
+    def live_since_et(run: dict) -> str | None:
+        """ET date a portfolio was designated live (tracking starts the session after)."""
+        live_since = run.get("live_since")
+        if not live_since:
+            return None
+        try:
+            dt = datetime.fromisoformat(live_since)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt.astimezone(ET).strftime("%Y-%m-%d")
+        except Exception:
+            return None
+
     if trade_date:
+        from services.performance import portfolio_id_for_date
         dates = [trade_date]
+
+        # Backfilling inside the recorded history: use the portfolio live that day.
+        cols = "date, live_portfolio_id"
+        prv = sb.table("portfolio_performance").select(cols).lt("date", trade_date).order("date", desc=True).limit(1).execute()
+        nxt = sb.table("portfolio_performance").select(cols).gt("date", trade_date).order("date").limit(1).execute()
+        prev_row = prv.data[0] if prv.data else None
+        next_row = nxt.data[0] if nxt.data else None
+
+        def run_by_id(run_id) -> dict:
+            if run_id == live_run.get("id"):
+                return live_run
+            r = sb.table("tilt_portfolio_runs").select("*").eq("id", run_id).limit(1).execute()
+            if not r.data:
+                raise HTTPException(status_code=404, detail=f"Portfolio {run_id} live around {trade_date} no longer exists")
+            return r.data[0]
+
+        if next_row:
+            next_run = run_by_id(next_row["live_portfolio_id"])
+            run_id   = portfolio_id_for_date(trade_date, prev_row, next_row, live_since_et(next_run))
+            live_run = next_run if run_id == next_run.get("id") else run_by_id(run_id)
     else:
-        from datetime import datetime, timezone
-        from zoneinfo import ZoneInfo
         from services.performance import fetch_trading_dates, resolve_trade_dates
-        ET = ZoneInfo("America/New_York")
 
         sessions = fetch_trading_dates(datetime.now(ET).strftime("%Y-%m-%d"))
         if not sessions:
             raise HTTPException(status_code=502, detail="Could not load trading sessions from FMP")
 
-        # Tracking starts the session after the portfolio was designated live (ET).
-        live_since_date = None
-        live_since = live_run.get("live_since")
-        if live_since:
-            try:
-                dt = datetime.fromisoformat(live_since)
-                if dt.tzinfo is None:
-                    dt = dt.replace(tzinfo=timezone.utc)
-                live_since_date = dt.astimezone(ET).strftime("%Y-%m-%d")
-            except Exception:
-                pass
+        live_since_date = live_since_et(live_run)
 
         last = (sb.table("portfolio_performance")
                   .select("date, live_portfolio_id")
@@ -133,10 +160,25 @@ async def daily_performance(
         payload = compute_daily_performance(live_run, trade_date=d)
         sb.table("portfolio_performance").upsert(payload, on_conflict="date").execute()
 
+    # Keep the cumulative index chained through any rows after the last date written.
+    from services.performance import rechain_cumulative
+    later = (sb.table("portfolio_performance")
+               .select("date, portfolio_return, cumulative_return")
+               .gt("date", dates[-1])
+               .order("date")
+               .limit(5000)
+               .execute())
+    rechained = rechain_cumulative(payload["cumulative_return"], later.data or [])
+    for d, cum in rechained:
+        sb.table("portfolio_performance").update({"cumulative_return": cum}).eq("date", d).execute()
+
     return {
         "message":          f"Performance recorded for {', '.join(dates)}",
+        "portfolio":        payload["live_portfolio_name"],
         "portfolio_return": payload["portfolio_return"],
         "cumulative":       payload["cumulative_return"],
+        "rechained":        len(rechained),
+        "latest_cumulative": rechained[-1][1] if rechained else payload["cumulative_return"],
         "updated":          True,
     }
 

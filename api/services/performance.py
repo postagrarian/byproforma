@@ -110,6 +110,45 @@ def resolve_trade_dates(
     return pending
 
 
+def portfolio_id_for_date(
+    trade_date: str,
+    prev_row: dict | None,
+    next_row: dict | None,
+    next_live_since: str | None,
+):
+    """Which portfolio was live on a past `trade_date` being backfilled.
+
+    prev_row / next_row: the recorded rows either side of trade_date.
+    next_live_since:     ET date next_row's portfolio was designated live.
+
+    Returns a live_portfolio_id, or None when there is no later row — the
+    date is at the head of the record, so the current live portfolio applies.
+    A portfolio is tracked from the session after it went live, so if the
+    later row's portfolio went live on or after trade_date, the day belongs
+    to the portfolio before it.
+    """
+    if not next_row:
+        return None
+    if prev_row and next_live_since and next_live_since >= trade_date:
+        return prev_row["live_portfolio_id"]
+    return next_row["live_portfolio_id"]
+
+
+def rechain_cumulative(start: float, rows: list[dict]) -> list[tuple[str, float]]:
+    """Recompute cumulative_return for `rows` (date-ascending) chained from `start`.
+
+    Returns (date, cumulative) only for rows whose stored value differs.
+    """
+    changed = []
+    cum = start
+    for r in rows:
+        cum = round(cum * (1 + float(r.get("portfolio_return") or 0.0)), 4)
+        stored = r.get("cumulative_return")
+        if stored is None or abs(float(stored) - cum) > 1e-9:
+            changed.append((r["date"], cum))
+    return changed
+
+
 def _fmp_sector(ticker: str) -> tuple[str, str | None]:
     try:
         key  = os.environ.get("FMP_API_KEY", "")
@@ -208,7 +247,8 @@ def compute_daily_performance(
 
     Weights drift daily: each day's return is computed using the prior
     close's drifted weights, not the static inception weights. A new live
-    portfolio resets both the drifted weights and the cumulative index.
+    portfolio resets the drifted weights; the cumulative index does not reset —
+    it is one chained track record across every portfolio that has been live.
 
     live_run: a tilt_portfolio_runs row with portfolio, foundational_ticker, name, id.
     trade_date: YYYY-MM-DD string (defaults to today ET).
@@ -265,8 +305,8 @@ def compute_daily_performance(
     prev_data      = prev.data[0] if prev.data else {}
     same_portfolio = prev_data.get("live_portfolio_id") == port_id
 
-    # Reset cumulative and weights when the live portfolio changes
-    prev_cumulative = float(prev_data["cumulative_return"]) if same_portfolio and prev_data.get("cumulative_return") else 100.0
+    # Cumulative chains across portfolio changes; only the weights reset.
+    prev_cumulative = float(prev_data["cumulative_return"]) if prev_data.get("cumulative_return") else 100.0
 
     # Beginning-of-day weights: yesterday's drifted if same portfolio, else inception
     if same_portfolio and prev_data.get("drifted_weights"):

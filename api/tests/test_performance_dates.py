@@ -7,7 +7,7 @@ from __future__ import annotations
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from services.performance import resolve_trade_dates
+from services.performance import resolve_trade_dates, portfolio_id_for_date, rechain_cumulative
 
 # Thanksgiving week 2026: no session on Thu 11-26, weekend 11-28/29.
 SESSIONS = ["2026-11-23", "2026-11-24", "2026-11-25", "2026-11-27", "2026-11-30"]
@@ -57,6 +57,33 @@ def test_no_sessions():
 def test_stale_future_dated_row_does_not_record():
     # A row dated after the latest session (written by the old wall-clock logic).
     assert resolve_trade_dates(SESSIONS, last_recorded="2026-12-01") == []
+
+
+def test_backfill_uses_portfolio_live_on_that_date():
+    old, new = {"live_portfolio_id": "old"}, {"live_portfolio_id": "new"}
+    # Gap inside one portfolio's run.
+    assert portfolio_id_for_date("2026-08-27", old, old, "2026-06-05") == "old"
+    # Gap at a switch: new portfolio went live before the gap → it owns the day.
+    assert portfolio_id_for_date("2026-11-23", old, new, "2026-11-21") == "new"
+    # ...went live on the gap day itself → tracking starts next session, old owns it.
+    assert portfolio_id_for_date("2026-11-23", old, new, "2026-11-23") == "old"
+    # Unknown live date → later row's portfolio.
+    assert portfolio_id_for_date("2026-11-23", old, new, None) == "new"
+    # Before the first row ever recorded.
+    assert portfolio_id_for_date("2026-06-05", None, new, "2026-06-05") == "new"
+    # Head of the record → caller falls back to the current live portfolio.
+    assert portfolio_id_for_date("2026-12-02", new, None, None) is None
+
+
+def test_cumulative_chains_across_portfolio_resets():
+    rows = [
+        {"date": "d1", "portfolio_return": 0.01,  "cumulative_return": 101.0},   # already right
+        {"date": "d2", "portfolio_return": -0.02, "cumulative_return": 98.0},    # reset to 100 → stale
+        {"date": "d3", "portfolio_return": 0.0,   "cumulative_return": 98.0},    # holiday row
+        {"date": "d4", "portfolio_return": None,  "cumulative_return": None},
+    ]
+    assert rechain_cumulative(100.0, rows) == [("d2", 98.98), ("d3", 98.98), ("d4", 98.98)]
+    assert rechain_cumulative(100.0, []) == []
 
 
 if __name__ == "__main__":

@@ -45,6 +45,11 @@ interface BlogEntry {
 
 type Entry = PerfEntry | BlogEntry
 
+// ticker → date → dividend-adjusted close
+type PriceMap = Record<string, Record<string, number>>
+
+const BENCHMARK = 'VOO'
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function pct(n: number | null) {
@@ -315,6 +320,8 @@ export default function NotesPage() {
   const router = useRouter()
   const [entries, setEntries] = useState<Entry[]>([])
   const [loading, setLoading] = useState(true)
+  // undefined = still loading, null = unavailable (chart falls back to stored returns)
+  const [prices,  setPrices]  = useState<PriceMap | null | undefined>(undefined)
 
   useEffect(() => {
     if (!isAuthenticated()) { router.replace('/'); return }
@@ -343,6 +350,26 @@ export default function NotesPage() {
     })
     setEntries(merged)
     setLoading(false)
+    setPrices(await loadBenchmarkPrices(perf))
+  }
+
+  // Price history for the S&P proxy and every foundational ETF, from before inception.
+  async function loadBenchmarkPrices(perf: PerfEntry[]): Promise<PriceMap | null> {
+    if (!perf.length) return null
+    const earliest = perf.reduce((m, r) => (r.date < m ? r.date : m), perf[0].date)
+    const days     = Math.ceil((Date.now() - new Date(earliest + 'T00:00:00').getTime()) / 86_400_000) + 10
+    const tickers  = Array.from(new Set([BENCHMARK, ...perf.map((r) => r.foundational_ticker).filter(Boolean)]))
+    try {
+      const res = await fetch(`${API_BASE}/public/prices?symbols=${tickers.join(',')}&days=${days}`)
+      if (!res.ok) return null
+      const raw = await res.json()
+      const map: PriceMap = {}
+      for (const tk of tickers) {
+        if (!Array.isArray(raw[tk])) continue
+        map[tk] = Object.fromEntries(raw[tk].map((p: { date: string; adjClose: number }) => [p.date, p.adjClose]))
+      }
+      return map[BENCHMARK] ? map : null
+    } catch { return null }
   }
 
   function handleBlogSaved(entry: BlogEntry) {
@@ -363,18 +390,54 @@ export default function NotesPage() {
   }
 
   // Chart data — all three series indexed to 100 at inception.
-  // Filter to rows where VOO has a return: null sp500_return means FMP had no data
-  // (market holiday or cron fired before close), so those days are excluded entirely.
+  // The portfolio line is the stored cumulative index (one chained track record
+  // across every live portfolio). The benchmark lines are built from price
+  // history, not by compounding the per-row returns: a missed cron day or a
+  // return recorded before a dividend adjustment would otherwise bend them for good.
   const perfRows = entries.filter((e): e is PerfEntry => e.kind === 'performance')
   const chartData = (() => {
-    const rows = [...perfRows].reverse().filter((r) => r.sp500_return != null)
+    const asc = [...perfRows].sort((a, b) => (a.date < b.date ? -1 : 1))
+    if (!asc.length || prices === undefined) return []
+
+    const bench = prices?.[BENCHMARK]
+    if (bench) {
+      // Inception t-0: the last session before the earliest performance entry.
+      const t0 = Object.keys(bench).filter((d) => d < asc[0].date).sort().pop()
+      if (t0) {
+        // Rows on non-trading days (holidays) have no price and are skipped.
+        const rows = asc.filter((r) => bench[r.date] != null)
+        let etf: number | null = 100
+        let prevDate = t0
+        return [
+          { date: t0, portfolio: 100, sp500: 100, etf: 100 },
+          ...rows.map((r) => {
+            // The foundational ETF changes with the live portfolio, so its line
+            // chains each day's move in whichever ETF was foundational that day.
+            const px = prices?.[r.foundational_ticker]
+            const p1 = px?.[r.date], p0 = px?.[prevDate]
+            etf = etf != null && p1 != null && p0 != null ? +(etf * (p1 / p0)).toFixed(4) : null
+            prevDate = r.date
+            return {
+              date:      r.date,
+              portfolio: r.cumulative_return ?? null,
+              sp500:     +(100 * bench[r.date] / bench[t0]).toFixed(4),
+              etf,
+            }
+          }),
+        ]
+      }
+    }
+
+    // Fallback (price history unavailable): compound the stored daily returns.
+    // Filter to rows where VOO has a return: null sp500_return means FMP had no data
+    // (market holiday or cron fired before close), so those days are excluded entirely.
+    const rows = asc.filter((r) => r.sp500_return != null)
     if (!rows.length) return []
 
     // Inception t-0: walk back one trading day from the EARLIEST performance
     // entry (not the earliest filtered row) so the inception date is stable
     // even if early entries had null sp500_return (holidays, data gaps).
-    const earliest = [...perfRows].sort((a, b) => a.date < b.date ? -1 : 1)[0]
-    const firstDate = new Date(earliest.date + 'T00:00:00')
+    const firstDate = new Date(asc[0].date + 'T00:00:00')
     firstDate.setDate(firstDate.getDate() - 1)
     while (firstDate.getDay() === 0 || firstDate.getDay() === 6) firstDate.setDate(firstDate.getDate() - 1)
     const t0 = firstDate.toISOString().split('T')[0]
