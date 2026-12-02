@@ -22,7 +22,6 @@ const NAV: NavEntry[] = [
     label: 'Macro',
     children: [
       { href: '/regime',         label: 'Regime Monitor' },
-      { href: '/chartbook.html', label: 'Chart Book', external: true },
     ],
   },
   { href: '/engine', label: 'Replication Engine', locked: true },
