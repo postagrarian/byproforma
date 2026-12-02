@@ -22,7 +22,7 @@ function CustomTooltip({ active, payload, label }: any) {
   if (!active || !payload?.length) return null
   const v = payload[0].value as number
   return (
-    <div className="bg-white border border-black px-2 py-1 font-plex-mono text-[10px] uppercase tracking-widest">
+    <div className="bg-white border border-black px-2 py-1 font-sans text-[10px] uppercase tracking-widest">
       <div className="text-gray-400">{label}</div>
       <div className={v >= 0 ? 'text-black font-bold' : 'text-red-700 font-bold'}>{fmt(v)}</div>
     </div>
@@ -41,11 +41,11 @@ function Panel({ panel }: { panel: FactorPanel }) {
       {/* Panel header */}
       <div className="flex items-baseline justify-between px-3 pt-3 pb-2 border-b border-gray-100 bg-white">
         <div>
-          <span className="font-space-mono text-sm font-normal uppercase tracking-tight">{label}</span>
-          <span className="font-plex-mono text-[10px] text-gray-400 ml-2 uppercase tracking-widest">{desc}</span>
+          <span className="font-sans text-sm font-light uppercase tracking-tight">{label}</span>
+          <span className="font-sans text-[10px] text-gray-400 ml-2 uppercase tracking-widest">{desc}</span>
         </div>
         {latest != null && (
-          <span className={`font-plex-mono text-xs font-bold tabular-nums ${latest >= 0 ? 'text-black' : 'text-red-700'}`}>
+          <span className={`font-sans text-xs font-bold tabular-nums ${latest >= 0 ? 'text-black' : 'text-red-700'}`}>
             {fmt(latest)}
           </span>
         )}
@@ -56,7 +56,7 @@ function Panel({ panel }: { panel: FactorPanel }) {
         <BarChart data={data} margin={{ top: 8, right: 48, bottom: 4, left: 0 }} barCategoryGap="2%">
           <XAxis
             dataKey="date"
-            tick={{ fontFamily: 'var(--font-plex-mono)', fontSize: 9, fill: '#9ca3af' }}
+            tick={{ fontFamily: 'var(--font-dm-sans)', fontSize: 9, fill: '#9ca3af' }}
             axisLine={false}
             tickLine={false}
             interval="preserveStartEnd"
@@ -69,7 +69,7 @@ function Panel({ panel }: { panel: FactorPanel }) {
             orientation="right"
             domain={domain}
             tickFormatter={(v) => `${(v * 100).toFixed(0)}%`}
-            tick={{ fontFamily: 'var(--font-plex-mono)', fontSize: 9, fill: '#9ca3af' }}
+            tick={{ fontFamily: 'var(--font-dm-sans)', fontSize: 9, fill: '#9ca3af' }}
             axisLine={false}
             tickLine={false}
             width={36}

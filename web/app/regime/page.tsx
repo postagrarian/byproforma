@@ -31,10 +31,10 @@ export default async function RegimeMonitorPage() {
     <LandingLayout>
       {/* Page header */}
       <div className="mb-8">
-        <h2 className="font-space-mono text-lg font-bold uppercase tracking-tight mb-1">
+        <h2 className="font-sans text-lg font-bold uppercase tracking-tight mb-1">
           Regime Monitor
         </h2>
-        <p className="font-plex-mono text-xs text-gray-500 uppercase tracking-widest">
+        <p className="font-sans text-xs text-gray-500 uppercase tracking-widest">
           Two-axis macroeconomic regime classification · OECD CLI × CPI signal
           {data?.updatedAt && (
             <span className="ml-2 text-gray-400">
@@ -49,14 +49,14 @@ export default async function RegimeMonitorPage() {
         <div className="border border-black p-6 mb-8" style={{ borderLeftWidth: 4, borderLeftColor: meta.color }}>
           <div className="flex items-start justify-between gap-8">
             <div>
-              <p className="font-plex-mono text-[10px] text-gray-400 uppercase tracking-widest mb-1">
+              <p className="font-sans text-[10px] text-gray-400 uppercase tracking-widest mb-1">
                 Current Regime
               </p>
-              <p className="font-space-mono text-3xl font-bold uppercase tracking-tight mb-2"
+              <p className="font-sans text-3xl font-bold uppercase tracking-tight mb-2"
                 style={{ color: meta.color }}>
                 {meta.label}
               </p>
-              <p className="font-plex-mono text-xs text-gray-600 max-w-lg">{meta.desc}</p>
+              <p className="font-sans text-xs text-gray-600 max-w-lg">{meta.desc}</p>
             </div>
             <div className="flex gap-8 flex-shrink-0">
               {[
@@ -64,8 +64,8 @@ export default async function RegimeMonitorPage() {
                 { label: 'Inflation', value: meta.inflation, up: !data.inflationRising },
               ].map(({ label, value, up }) => (
                 <div key={label} className="text-right">
-                  <p className="font-plex-mono text-[10px] text-gray-400 uppercase tracking-widest mb-1">{label}</p>
-                  <p className="font-space-mono text-lg font-bold uppercase" style={{ color: meta.color }}>
+                  <p className="font-sans text-[10px] text-gray-400 uppercase tracking-widest mb-1">{label}</p>
+                  <p className="font-sans text-lg font-bold uppercase" style={{ color: meta.color }}>
                     {data.growthRising && label === 'Growth' ? '↑' : !data.growthRising && label === 'Growth' ? '↓' :
                      data.inflationRising && label === 'Inflation' ? '↑' : '↓'} {value}
                   </p>
@@ -76,14 +76,14 @@ export default async function RegimeMonitorPage() {
 
           {/* Factor guidance */}
           <div className="mt-5 pt-4 border-t border-gray-100">
-            <p className="font-plex-mono text-[10px] text-gray-400 uppercase tracking-widest mb-3">
+            <p className="font-sans text-[10px] text-gray-400 uppercase tracking-widest mb-3">
               Factor Guidance
             </p>
             <div className="flex gap-6 flex-wrap">
               {Object.entries(FACTOR_GUIDANCE[regime]).map(([f, sig]) => (
                 <div key={f} className="text-center">
-                  <div className="font-plex-mono text-[10px] text-gray-400 uppercase tracking-widest">{f}</div>
-                  <div className={`font-space-mono text-base font-bold ${
+                  <div className="font-sans text-[10px] text-gray-400 uppercase tracking-widest">{f}</div>
+                  <div className={`font-sans text-base font-bold ${
                     sig.includes('↑') ? 'text-black' : sig.includes('↓') ? 'text-red-700' : 'text-gray-300'
                   }`}>{sig || '—'}</div>
                 </div>
@@ -93,7 +93,7 @@ export default async function RegimeMonitorPage() {
         </div>
       ) : (
         <div className="border border-gray-200 p-6 mb-8">
-          <p className="font-plex-mono text-xs text-gray-400 uppercase tracking-widest">
+          <p className="font-sans text-xs text-gray-400 uppercase tracking-widest">
             Unable to fetch regime data — check FRED and FMP connectivity.
           </p>
         </div>
@@ -111,15 +111,15 @@ export default async function RegimeMonitorPage() {
 
       {/* Regime factor table */}
       <div className="mt-4">
-        <h3 className="font-space-mono text-xs uppercase tracking-widest mb-4">
+        <h3 className="font-sans text-xs uppercase tracking-widest mb-4">
           Historical Factor Behavior by Regime
         </h3>
-        <table className="w-full font-plex-mono text-xs border-collapse">
+        <table className="w-full font-sans text-xs border-collapse">
           <thead>
             <tr className="border-b border-black">
-              <th className="text-left py-1 pr-4 font-normal uppercase tracking-widest text-[10px]">Regime</th>
+              <th className="text-left py-1 pr-4 font-light uppercase tracking-widest text-[10px]">Regime</th>
               {['Mkt-RF','SMB','HML','RMW','CMA','Mom'].map((f) => (
-                <th key={f} className="text-center py-1 px-2 font-normal uppercase tracking-widest text-[10px]">{f}</th>
+                <th key={f} className="text-center py-1 px-2 font-light uppercase tracking-widest text-[10px]">{f}</th>
               ))}
             </tr>
           </thead>
@@ -136,7 +136,7 @@ export default async function RegimeMonitorPage() {
             ))}
           </tbody>
         </table>
-        <p className="font-plex-mono text-[10px] text-gray-300 uppercase tracking-widest mt-4">
+        <p className="font-sans text-[10px] text-gray-300 uppercase tracking-widest mt-4">
           Source: S&P Global — A Historical Perspective on Factor Index Performance Across Macroeconomic Cycles (2024)
           · Growth signal: OECD CLI direction · Inflation signal: CPI 3m avg vs 36m avg
         </p>

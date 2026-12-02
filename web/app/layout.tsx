@@ -1,17 +1,11 @@
 import type { Metadata } from 'next'
-import { Space_Mono, IBM_Plex_Mono } from 'next/font/google'
+import { DM_Sans } from 'next/font/google'
 import './globals.css'
 
-const spaceMono = Space_Mono({
+const dmSans = DM_Sans({
   subsets: ['latin'],
-  weight: ['400', '700'],
-  variable: '--font-space-mono',
-})
-
-const ibmPlexMono = IBM_Plex_Mono({
-  subsets: ['latin'],
-  weight: ['400', '500', '600'],
-  variable: '--font-plex-mono',
+  style: ['normal', 'italic'],
+  variable: '--font-dm-sans',
 })
 
 export const metadata: Metadata = {
@@ -22,7 +16,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${spaceMono.variable} ${ibmPlexMono.variable}`}>
+    <html lang="en" className={dmSans.variable}>
       <body className="bg-white text-black">
         {children}
       </body>

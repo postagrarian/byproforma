@@ -649,7 +649,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Daily Chart Book — {date}</title>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&display=swap" rel="stylesheet">
 <style>
   * {{ margin: 0; padding: 0; box-sizing: border-box; }}
 
@@ -665,17 +665,17 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     padding: 12px 24px;
   }}
   .navbar-brand {{
-    font-family: 'Space Mono', monospace;
+    font-family: 'DM Sans', sans-serif;
     font-size: 15px; font-weight: 700; text-decoration: none;
     color: #000; letter-spacing: -0.02em;
   }}
   .navbar-brand span {{
-    color: #6b7280; font-weight: 400; margin-left: 6px;
+    color: #6b7280; font-weight: 300; margin-left: 6px;
     font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em;
   }}
   .navbar-nav {{ display: flex; gap: 16px; align-items: center; }}
   .navbar-nav a {{
-    font-family: 'IBM Plex Mono', monospace;
+    font-family: 'DM Sans', sans-serif;
     font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em;
     text-decoration: none; color: #6b7280;
     transition: color 0.15s;
@@ -688,7 +688,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 
   /* ── Body ───────────────────────────────────────────────── */
   body {{
-    font-family: 'IBM Plex Mono', 'Courier New', monospace;
+    font-family: 'DM Sans', sans-serif;
+    font-weight: 300;
     background: #fff; color: #1a1a1a;
     font-size: 13px; line-height: 1.6;
   }}
@@ -704,7 +705,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     flex-wrap: wrap; gap: 8px;
   }}
   .page-header h1 {{
-    font-family: 'Space Mono', monospace;
+    font-family: 'DM Sans', sans-serif;
     font-size: 18px; font-weight: 700; text-transform: uppercase;
     letter-spacing: -0.02em;
   }}
@@ -726,7 +727,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     background: #fafaf8;
   }}
   .brief h2 {{
-    font-family: 'Space Mono', monospace;
+    font-family: 'DM Sans', sans-serif;
     font-size: 12px; font-weight: 700; text-transform: uppercase;
     letter-spacing: 0.08em; margin-bottom: 12px;
     padding-bottom: 8px; border-bottom: 1px dashed #000;
@@ -751,7 +752,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     display: flex; align-items: baseline; gap: 12px;
   }}
   .section-header h2 {{
-    font-family: 'Space Mono', monospace;
+    font-family: 'DM Sans', sans-serif;
     font-size: 13px; font-weight: 700; text-transform: uppercase;
     letter-spacing: 0.04em;
   }}
@@ -781,7 +782,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     font-size: 10px; color: #6b7280; margin-top: 8px;
     border-top: 1px solid #e5e7eb; padding-top: 6px;
     text-transform: uppercase; letter-spacing: 0.04em;
-    font-family: 'IBM Plex Mono', monospace;
+    font-family: 'DM Sans', sans-serif;
   }}
 
   /* ── Full-width charts ───────────────────────────────────── */

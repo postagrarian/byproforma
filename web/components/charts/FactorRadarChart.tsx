@@ -43,7 +43,7 @@ export default function FactorRadarChart({ rows, etfTicker }: Props) {
     const etf   = payload.find((p: any) => p.dataKey === 'etf')
     const port  = payload.find((p: any) => p.dataKey === 'portfolio')
     return (
-      <div className="bg-white border border-black px-2 py-1 font-plex-mono text-xs uppercase tracking-widest space-y-0.5">
+      <div className="bg-white border border-black px-2 py-1 font-sans text-xs uppercase tracking-widest space-y-0.5">
         <div className="font-bold">{label}</div>
         {etf   && <div>{etfTicker}: {(etf.value   - offset).toFixed(4)}</div>}
         {port  && <div>Portfolio: {(port.value - offset).toFixed(4)}</div>}
@@ -53,7 +53,7 @@ export default function FactorRadarChart({ rows, etfTicker }: Props) {
 
   return (
     <div>
-      <h2 className="font-space-mono text-xs uppercase tracking-widest mb-3">
+      <h2 className="font-sans text-xs uppercase tracking-widest mb-3">
         Factor Loadings — {etfTicker} vs Portfolio
       </h2>
       <ResponsiveContainer width="100%" height={300}>
@@ -61,7 +61,7 @@ export default function FactorRadarChart({ rows, etfTicker }: Props) {
           <PolarGrid stroke="#ddd" />
           <PolarAngleAxis
             dataKey="factor"
-            tick={{ fontFamily: 'var(--font-plex-mono)', fontSize: 10 }}
+            tick={{ fontFamily: 'var(--font-dm-sans)', fontSize: 10 }}
           />
           <PolarRadiusAxis
             domain={[0, maxVal]}
@@ -86,7 +86,7 @@ export default function FactorRadarChart({ rows, etfTicker }: Props) {
             strokeWidth={1.5}
           />
           <Legend
-            wrapperStyle={{ fontFamily: 'var(--font-plex-mono)', fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.1em' }}
+            wrapperStyle={{ fontFamily: 'var(--font-dm-sans)', fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.1em' }}
           />
         </RadarChart>
       </ResponsiveContainer>

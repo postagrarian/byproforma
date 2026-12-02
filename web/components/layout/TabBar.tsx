@@ -16,7 +16,7 @@ export default function TabBar({ configs, savedTilts, activeTab, onSelect, onDel
       {/* Replication portfolio group */}
       <div className="flex flex-col">
         <div className="px-1 pb-0.5">
-          <span className="font-plex-mono text-[9px] text-gray-400 uppercase tracking-[0.18em]">
+          <span className="font-sans text-[9px] text-gray-400 uppercase tracking-[0.18em]">
             Replication Portfolios
           </span>
         </div>
@@ -30,7 +30,7 @@ export default function TabBar({ configs, savedTilts, activeTab, onSelect, onDel
                 key={c.slot}
                 onClick={() => onSelect(tab)}
                 className={[
-                  'px-5 py-2 text-sm font-space-mono border-r border-black',
+                  'px-5 py-2 text-sm font-sans border-r border-black',
                   'tracking-widest uppercase transition-none',
                   isActive
                     ? 'bg-black text-white'
@@ -50,7 +50,7 @@ export default function TabBar({ configs, savedTilts, activeTab, onSelect, onDel
           <div className="w-px self-stretch bg-gray-300 mx-2" />
           <div className="flex flex-col">
             <div className="px-1 pb-0.5">
-              <span className="font-plex-mono text-[9px] text-gray-400 uppercase tracking-[0.18em]">
+              <span className="font-sans text-[9px] text-gray-400 uppercase tracking-[0.18em]">
                 Saved Portfolios
               </span>
             </div>
@@ -69,7 +69,7 @@ export default function TabBar({ configs, savedTilts, activeTab, onSelect, onDel
                     <button
                       onClick={() => onSelect(tab)}
                       className={[
-                        'px-4 py-2 text-xs font-plex-mono tracking-widest uppercase transition-none flex items-center gap-1.5',
+                        'px-4 py-2 text-xs font-sans tracking-widest uppercase transition-none flex items-center gap-1.5',
                         isActive ? 'text-white' : 'text-[#7a0000]',
                       ].join(' ')}
                     >
@@ -104,7 +104,7 @@ export default function TabBar({ configs, savedTilts, activeTab, onSelect, onDel
         <button
           onClick={() => onSelect('tilt')}
           className={[
-            'px-4 py-1.5 font-plex-mono text-xs uppercase tracking-widest border transition-none',
+            'px-4 py-1.5 font-sans text-xs uppercase tracking-widest border transition-none',
             activeTab === 'tilt'
               ? 'bg-[#7a0000] text-white border-[#7a0000]'
               : 'bg-white text-[#7a0000] border-[#7a0000] hover:bg-[#7a0000] hover:text-white',

@@ -27,7 +27,7 @@ export default function SectorDriftChart({ rows }: Props) {
     if (!active || !payload?.length) return null
     const d = payload[0].payload
     return (
-      <div className="bg-white border border-black px-2 py-1 font-plex-mono text-xs uppercase tracking-widest">
+      <div className="bg-white border border-black px-2 py-1 font-sans text-xs uppercase tracking-widest">
         {d.sector}: {d.diff >= 0 ? '+' : ''}{d.diff.toFixed(1)}%
       </div>
     )
@@ -35,7 +35,7 @@ export default function SectorDriftChart({ rows }: Props) {
 
   return (
     <div>
-      <h2 className="font-space-mono text-xs uppercase tracking-widest mb-3">
+      <h2 className="font-sans text-xs uppercase tracking-widest mb-3">
         Sector Drift vs {'±'}3% Tolerance
       </h2>
       <ResponsiveContainer width="100%" height={data.length * 28 + 20}>
@@ -49,7 +49,7 @@ export default function SectorDriftChart({ rows }: Props) {
             type="number"
             domain={domain}
             tickFormatter={(v) => `${v > 0 ? '+' : ''}${v.toFixed(0)}%`}
-            tick={{ fontFamily: 'var(--font-plex-mono)', fontSize: 10 }}
+            tick={{ fontFamily: 'var(--font-dm-sans)', fontSize: 10 }}
             axisLine={{ stroke: '#000' }}
             tickLine={{ stroke: '#000' }}
           />
@@ -57,7 +57,7 @@ export default function SectorDriftChart({ rows }: Props) {
             type="category"
             dataKey="sector"
             width={105}
-            tick={{ fontFamily: 'var(--font-plex-mono)', fontSize: 10 }}
+            tick={{ fontFamily: 'var(--font-dm-sans)', fontSize: 10 }}
             axisLine={false}
             tickLine={false}
           />

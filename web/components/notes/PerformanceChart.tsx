@@ -27,7 +27,7 @@ const Tip = ({ active, payload, label }: any) => {
   const dt = new Date(label + 'T00:00:00').toLocaleDateString('en-US',
     { month: 'short', day: 'numeric', year: 'numeric' })
   return (
-    <div className="bg-white border border-black px-3 py-2 font-plex-mono text-xs uppercase tracking-widest space-y-1">
+    <div className="bg-white border border-black px-3 py-2 font-sans text-xs uppercase tracking-widest space-y-1">
       <div className="text-gray-400 font-bold">{dt}</div>
       {payload.map((p: any) => p.value != null && (
         <div key={p.dataKey} style={{ color: p.color }}>
@@ -101,12 +101,12 @@ function StatsTable({ data, portfolioName, etfTicker }: Props) {
 
   return (
     <div className="border-t border-gray-100 pt-4 mt-4">
-      <p className="font-plex-mono text-[10px] font-bold uppercase tracking-widest mb-3">
+      <p className="font-sans text-[10px] font-bold uppercase tracking-widest mb-3">
         Since Inception — Risk &amp; Return
       </p>
       <div className={grid}>
         {['', 'Total Return', 'Vol', 'Sharpe'].map((h, i) => (
-          <p key={h || 'blank'} className={`font-plex-mono text-[9px] font-bold uppercase tracking-widest pb-1 ${i > 0 ? 'text-right' : ''}`}>
+          <p key={h || 'blank'} className={`font-sans text-[9px] font-bold uppercase tracking-widest pb-1 ${i > 0 ? 'text-right' : ''}`}>
             {h}
           </p>
         ))}
@@ -116,15 +116,15 @@ function StatsTable({ data, portfolioName, etfTicker }: Props) {
         <div key={label} className={`${grid} py-1.5 border-b border-gray-50 items-baseline`}>
           <div className="flex items-baseline gap-1.5">
             <span className="inline-block w-2 h-2 rounded-full flex-shrink-0" style={{ background: color }} />
-            <span className="font-plex-mono text-[10px] truncate">{label}</span>
+            <span className="font-sans text-[10px] truncate">{label}</span>
           </div>
-          <span className={`font-plex-mono text-[10px] tabular-nums text-right ${stats!.totalReturn >= 0 ? 'text-black' : 'text-red-700'}`}>
+          <span className={`font-sans text-[10px] tabular-nums text-right ${stats!.totalReturn >= 0 ? 'text-black' : 'text-red-700'}`}>
             {fmtPct(stats!.totalReturn)}
           </span>
-          <span className="font-plex-mono text-[10px] tabular-nums text-right text-gray-700">
+          <span className="font-sans text-[10px] tabular-nums text-right text-gray-700">
             {fmtNum(stats!.vol)}
           </span>
-          <span className={`font-plex-mono text-[10px] tabular-nums text-right ${stats!.sharpe >= 0 ? 'text-black' : 'text-red-700'}`}>
+          <span className={`font-sans text-[10px] tabular-nums text-right ${stats!.sharpe >= 0 ? 'text-black' : 'text-red-700'}`}>
             {fmtNum(stats!.sharpe)}
           </span>
         </div>
@@ -150,10 +150,10 @@ export default function PerformanceChart({ data, etfTicker, portfolioName }: Pro
   return (
     <div>
       <div className="flex items-baseline justify-between mb-4">
-        <h3 className="font-space-mono text-xs uppercase tracking-widest">
+        <h3 className="font-sans text-xs uppercase tracking-widest">
           Cumulative Performance — Indexed to 100
         </h3>
-        <span className="font-plex-mono text-[10px] text-gray-400 uppercase tracking-widest">
+        <span className="font-sans text-[10px] text-gray-400 uppercase tracking-widest">
           Inception: {inceptionDate}
         </span>
       </div>
@@ -161,7 +161,7 @@ export default function PerformanceChart({ data, etfTicker, portfolioName }: Pro
         <LineChart data={data} margin={{ top: 8, right: 48, bottom: 4, left: 0 }}>
           <XAxis
             dataKey="date"
-            tick={{ fontFamily: 'var(--font-plex-mono)', fontSize: 9, fill: '#9ca3af' }}
+            tick={{ fontFamily: 'var(--font-dm-sans)', fontSize: 9, fill: '#9ca3af' }}
             axisLine={false} tickLine={false}
             tickFormatter={dateTick} interval="preserveStartEnd"
           />
@@ -169,13 +169,13 @@ export default function PerformanceChart({ data, etfTicker, portfolioName }: Pro
             orientation="right"
             domain={[minVal - pad, maxVal + pad]}
             tickFormatter={(v) => v.toFixed(1)}
-            tick={{ fontFamily: 'var(--font-plex-mono)', fontSize: 9, fill: '#9ca3af' }}
+            tick={{ fontFamily: 'var(--font-dm-sans)', fontSize: 9, fill: '#9ca3af' }}
             axisLine={false} tickLine={false} width={40}
           />
           <Tooltip content={<Tip />} cursor={{ stroke: '#e5e7eb' }} />
           <ReferenceLine y={100} stroke="#9ca3af" strokeDasharray="3 3" strokeWidth={0.75} />
           <Legend
-            wrapperStyle={{ fontFamily: 'var(--font-plex-mono)', fontSize: 10,
+            wrapperStyle={{ fontFamily: 'var(--font-dm-sans)', fontSize: 10,
                             textTransform: 'uppercase', letterSpacing: '0.08em' }}
           />
           <Line dataKey="portfolio" name={portfolioName} stroke="#1a1a1a"

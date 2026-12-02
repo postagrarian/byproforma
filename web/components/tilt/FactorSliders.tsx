@@ -16,7 +16,7 @@ function Slider({
 
   return (
     <tr className="border-b border-gray-100 group">
-      <td className="py-2 pr-6 font-plex-mono text-xs uppercase tracking-widest w-36 whitespace-nowrap">
+      <td className="py-2 pr-6 font-sans text-xs uppercase tracking-widest w-36 whitespace-nowrap">
         {ft.label}
       </td>
 
@@ -37,7 +37,7 @@ function Slider({
           />
           {/* Value bubble positioned at thumb */}
           <span
-            className="absolute font-plex-mono text-[10px] bg-white border border-black px-1 pointer-events-none"
+            className="absolute font-sans text-[10px] bg-white border border-black px-1 pointer-events-none"
             style={{ left: `calc(${thumbPct}% - 16px)`, top: '-18px' }}
           >
             {ft.target.toFixed(2)}
@@ -45,13 +45,13 @@ function Slider({
         </div>
       </td>
 
-      <td className="py-2 px-3 font-plex-mono text-xs text-gray-500 text-right w-16">
+      <td className="py-2 px-3 font-sans text-xs text-gray-500 text-right w-16">
         {ft.existing.toFixed(2)}
       </td>
-      <td className="py-2 px-3 font-plex-mono text-xs text-gray-400 text-right w-14">
+      <td className="py-2 px-3 font-sans text-xs text-gray-400 text-right w-14">
         {ft.min.toFixed(2)}
       </td>
-      <td className="py-2 pl-3 font-plex-mono text-xs text-gray-400 text-right w-14">
+      <td className="py-2 pl-3 font-sans text-xs text-gray-400 text-right w-14">
         {ft.max.toFixed(2)}
       </td>
     </tr>
@@ -64,19 +64,19 @@ export default function FactorSliders({ targets, onChange, onReset }: Props) {
       <table className="w-full border-collapse">
         <thead>
           <tr className="border-b border-black">
-            <th className="text-left py-1 pr-6 font-plex-mono text-xs uppercase tracking-widest font-normal">
+            <th className="text-left py-1 pr-6 font-sans text-xs uppercase tracking-widest font-light">
               Factor
             </th>
-            <th className="text-left py-1 pr-4 font-plex-mono text-xs uppercase tracking-widest font-normal">
+            <th className="text-left py-1 pr-4 font-sans text-xs uppercase tracking-widest font-light">
               Exposure Target
             </th>
-            <th className="text-right py-1 px-3 font-plex-mono text-xs uppercase tracking-widest font-normal">
+            <th className="text-right py-1 px-3 font-sans text-xs uppercase tracking-widest font-light">
               Existing
             </th>
-            <th className="text-right py-1 px-3 font-plex-mono text-xs uppercase tracking-widest font-normal">
+            <th className="text-right py-1 px-3 font-sans text-xs uppercase tracking-widest font-light">
               Min
             </th>
-            <th className="text-right py-1 pl-3 font-plex-mono text-xs uppercase tracking-widest font-normal">
+            <th className="text-right py-1 pl-3 font-sans text-xs uppercase tracking-widest font-light">
               Max
             </th>
           </tr>

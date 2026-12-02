@@ -52,7 +52,7 @@ function ChevronDown() {
 function NavLink({ item, isActive, authed }: { item: NavItem; isActive: boolean; authed: boolean }) {
   const isLocked = item.locked && !authed
   const cls = [
-    'flex items-center gap-1.5 font-plex-mono text-[11px] uppercase tracking-widest',
+    'flex items-center gap-1.5 font-sans text-[11px] uppercase tracking-widest',
     isActive
       ? 'text-black font-bold border-b-2 border-black pb-0.5'
       : 'text-gray-500 hover:text-black',
@@ -99,7 +99,7 @@ function MacroDropdown({ entry, pathname, authed }: {
   const isChildActive = childPaths.includes(pathname)
 
   const btnCls = [
-    'flex items-center gap-1 font-plex-mono text-[11px] uppercase tracking-widest cursor-pointer',
+    'flex items-center gap-1 font-sans text-[11px] uppercase tracking-widest cursor-pointer',
     isChildActive
       ? 'text-black font-bold border-b-2 border-black pb-0.5'
       : 'text-gray-500 hover:text-black',

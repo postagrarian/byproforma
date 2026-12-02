@@ -133,14 +133,14 @@ export default function SavedTiltTab({ tilt, configs, onDelete, onRebalanced }: 
       <div className="border-b border-[#7a0000] pb-4 mb-6 flex items-start justify-between">
         <div>
           <div className="flex items-baseline gap-3 mb-1">
-            <span className="font-space-mono text-2xl font-bold uppercase tracking-tight text-[#7a0000]">
+            <span className="font-sans text-2xl font-bold uppercase tracking-tight text-[#7a0000]">
               {tilt.name}
             </span>
-            <span className="font-plex-mono text-xs text-gray-400 uppercase tracking-widest">
+            <span className="font-sans text-xs text-gray-400 uppercase tracking-widest">
               Saved Tilt
             </span>
           </div>
-          <div className="font-plex-mono text-xs text-gray-500 space-x-4 uppercase tracking-widest mb-3">
+          <div className="font-sans text-xs text-gray-500 space-x-4 uppercase tracking-widest mb-3">
             <span>Baseline: {foundTicker}</span>
             <span>Mode: {tilt.optimizationMode.replace('_', ' ')}</span>
             <span>Run: {new Date(tilt.runDate).toLocaleDateString()}</span>
@@ -149,12 +149,12 @@ export default function SavedTiltTab({ tilt, configs, onDelete, onRebalanced }: 
 
           {/* Trailing statistics */}
           {stats && (
-            <p className="font-plex-mono text-[9px] text-gray-400 uppercase tracking-widest mb-2">
+            <p className="font-sans text-[9px] text-gray-400 uppercase tracking-widest mb-2">
               Trailing {stats.n_months}mo · Constructed from same-period data — reflects in-sample fit, not forward performance
             </p>
           )}
           {stats ? (
-            <div className="flex gap-8 font-plex-mono text-xs">
+            <div className="flex gap-8 font-sans text-xs">
               {[
                 {
                   label: `Alpha vs ${foundTicker}`,
@@ -184,15 +184,15 @@ export default function SavedTiltTab({ tilt, configs, onDelete, onRebalanced }: 
               ))}
             </div>
           ) : statsError ? (
-            <p className="font-plex-mono text-[10px] text-gray-400 uppercase tracking-widest">{statsError}</p>
+            <p className="font-sans text-[10px] text-gray-400 uppercase tracking-widest">{statsError}</p>
           ) : (
-            <p className="font-plex-mono text-[10px] text-gray-400 uppercase tracking-widest">Computing statistics…</p>
+            <p className="font-sans text-[10px] text-gray-400 uppercase tracking-widest">Computing statistics…</p>
           )}
         </div>
         <div className="flex gap-2 flex-shrink-0">
           <button
             onClick={() => setShowActiveTilt(true)}
-            className="font-plex-mono text-xs border border-[#7a0000] text-[#7a0000] px-3 py-1 hover:bg-[#7a0000] hover:text-white uppercase tracking-widest"
+            className="font-sans text-xs border border-[#7a0000] text-[#7a0000] px-3 py-1 hover:bg-[#7a0000] hover:text-white uppercase tracking-widest"
           >
             Rebalance
           </button>
@@ -206,7 +206,7 @@ export default function SavedTiltTab({ tilt, configs, onDelete, onRebalanced }: 
             }}
             disabled={settingLive}
             className={[
-              'font-plex-mono text-xs border px-3 py-1 uppercase tracking-widest disabled:opacity-40',
+              'font-sans text-xs border px-3 py-1 uppercase tracking-widest disabled:opacity-40',
               isLive
                 ? 'border-green-700 text-green-700 hover:bg-green-700 hover:text-white'
                 : 'border-black text-gray-500 hover:bg-black hover:text-white',
@@ -216,7 +216,7 @@ export default function SavedTiltTab({ tilt, configs, onDelete, onRebalanced }: 
           </button>
           <button
             onClick={() => { if (confirm(`Delete "${tilt.name}"?`)) onDelete(tilt.id) }}
-            className="font-plex-mono text-xs border border-black px-3 py-1 hover:bg-red-700 hover:text-white hover:border-red-700 uppercase tracking-widest text-gray-500"
+            className="font-sans text-xs border border-black px-3 py-1 hover:bg-red-700 hover:text-white hover:border-red-700 uppercase tracking-widest text-gray-500"
           >
             Delete
           </button>
@@ -236,52 +236,52 @@ export default function SavedTiltTab({ tilt, configs, onDelete, onRebalanced }: 
 
       {/* Portfolio sizing section */}
       <section className="border border-black p-5 mb-8">
-        <h3 className="font-space-mono text-xs uppercase tracking-widest mb-4">
+        <h3 className="font-sans text-xs uppercase tracking-widest mb-4">
           Position Sizing
         </h3>
         <div className="flex items-center gap-3 mb-3">
-          <label className="font-plex-mono text-xs uppercase tracking-widest text-gray-500 w-32">
+          <label className="font-sans text-xs uppercase tracking-widest text-gray-500 w-32">
             Portfolio Value
           </label>
           <div className="relative">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 font-plex-mono text-xs text-gray-400">$</span>
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 font-sans text-xs text-gray-400">$</span>
             <input
               type="text"
               value={portfolioInput}
               onChange={(e) => { setPortfolioInput(e.target.value); setPosError('') }}
               onKeyDown={(e) => e.key === 'Enter' && handleCalculate()}
               placeholder="1,000,000"
-              className="border border-black pl-6 pr-3 py-1.5 font-plex-mono text-sm w-40 bg-transparent focus:outline-none focus:ring-1 focus:ring-black"
+              className="border border-black pl-6 pr-3 py-1.5 font-sans text-sm w-40 bg-transparent focus:outline-none focus:ring-1 focus:ring-black"
             />
           </div>
           <button
             onClick={handleCalculate}
             disabled={loadingPos}
-            className="border border-black px-4 py-1.5 font-plex-mono text-xs uppercase tracking-widest hover:bg-black hover:text-white disabled:opacity-40"
+            className="border border-black px-4 py-1.5 font-sans text-xs uppercase tracking-widest hover:bg-black hover:text-white disabled:opacity-40"
           >
             {loadingPos ? 'Loading…' : 'Calculate'}
           </button>
           {positions && (
             <button
               onClick={() => exportCSV(positions, tilt.name, parseFloat(portfolioInput.replace(/[^0-9.]/g, '')))}
-              className="border border-black px-4 py-1.5 font-plex-mono text-xs uppercase tracking-widest hover:bg-black hover:text-white"
+              className="border border-black px-4 py-1.5 font-sans text-xs uppercase tracking-widest hover:bg-black hover:text-white"
             >
               Export CSV
             </button>
           )}
         </div>
         {posError && (
-          <p className="font-plex-mono text-xs text-red-700 uppercase tracking-widest">{posError}</p>
+          <p className="font-sans text-xs text-red-700 uppercase tracking-widest">{posError}</p>
         )}
 
         {/* Positions table */}
         {positions && (
           <div className="mt-4 overflow-x-auto">
-            <table className="w-full font-plex-mono text-xs border-collapse">
+            <table className="w-full font-sans text-xs border-collapse">
               <thead>
                 <tr className="border-b border-black">
                   {['Ticker','Company','Sector','Weight','Target Value','Last Price','Shares','Market Value'].map((h) => (
-                    <th key={h} className="text-right first:text-left py-1 px-2 font-normal uppercase tracking-widest text-[10px]">
+                    <th key={h} className="text-right first:text-left py-1 px-2 font-light uppercase tracking-widest text-[10px]">
                       {h}
                     </th>
                   ))}
@@ -330,7 +330,7 @@ export default function SavedTiltTab({ tilt, configs, onDelete, onRebalanced }: 
               const stated = parseFloat(portfolioInput.replace(/[^0-9.]/g, '')) || 0
               const excess = total - stated
               return excess > 100 ? (
-                <p className="font-plex-mono text-[10px] text-[#7a0000] uppercase tracking-widest mt-2">
+                <p className="font-sans text-[10px] text-[#7a0000] uppercase tracking-widest mt-2">
                   Margin used: {fmt$(excess)} · {((excess / stated) * 100).toFixed(1)}% above stated value
                 </p>
               ) : null
@@ -341,10 +341,10 @@ export default function SavedTiltTab({ tilt, configs, onDelete, onRebalanced }: 
 
       {/* Factor corrections */}
       <section className="border border-black p-5 mb-8">
-        <h3 className="font-space-mono text-xs uppercase tracking-widest mb-1">
+        <h3 className="font-sans text-xs uppercase tracking-widest mb-1">
           Factor Correction Candidates
         </h3>
-        <p className="font-plex-mono text-[10px] text-gray-400 uppercase tracking-widest mb-4">
+        <p className="font-sans text-[10px] text-gray-400 uppercase tracking-widest mb-4">
           Up to 5 securities long or short that push the factor profile back toward {foundTicker}
         </p>
         <FactorCorrections runId={tilt.id} foundTicker={foundTicker} />

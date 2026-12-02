@@ -37,17 +37,17 @@ export default function HomeClient({ methodology }: { methodology: string }) {
               onChange={(e) => { setPassword(e.target.value); setError('') }}
               placeholder="Password"
               autoFocus
-              className="border border-black px-3 py-2 font-plex-mono text-sm w-52 bg-transparent focus:outline-none focus:ring-1 focus:ring-black"
+              className="border border-black px-3 py-2 font-sans text-sm w-52 bg-transparent focus:outline-none focus:ring-1 focus:ring-black"
             />
             <button
               type="submit"
-              className="border border-black px-4 py-2 font-plex-mono text-xs uppercase tracking-widest hover:bg-black hover:text-white transition-none"
+              className="border border-black px-4 py-2 font-sans text-xs uppercase tracking-widest hover:bg-black hover:text-white transition-none"
             >
               Enter
             </button>
           </form>
           {error && (
-            <p className="font-plex-mono text-xs text-red-700 uppercase tracking-widest mt-3">
+            <p className="font-sans text-xs text-red-700 uppercase tracking-widest mt-3">
               {error}
             </p>
           )}
@@ -57,37 +57,37 @@ export default function HomeClient({ methodology }: { methodology: string }) {
         <article className="methodology">
           <ReactMarkdown remarkPlugins={[remarkGfm]} components={{
               h1: ({ children }) => (
-                <h1 className="font-space-mono text-xl font-bold uppercase tracking-tight border-b border-black pb-2 mb-6 mt-10 first:mt-0">
+                <h1 className="font-sans text-xl font-bold uppercase tracking-tight border-b border-black pb-2 mb-6 mt-10 first:mt-0">
                   {children}
                 </h1>
               ),
               h2: ({ children }) => (
-                <h2 className="font-space-mono text-sm font-bold uppercase tracking-widest border-b border-gray-300 pb-1 mb-4 mt-10">
+                <h2 className="font-sans text-sm font-bold uppercase tracking-widest border-b border-gray-300 pb-1 mb-4 mt-10">
                   {children}
                 </h2>
               ),
               h3: ({ children }) => (
-                <h3 className="font-space-mono text-xs font-bold uppercase tracking-widest mb-3 mt-6 text-gray-700">
+                <h3 className="font-sans text-xs font-bold uppercase tracking-widest mb-3 mt-6 text-gray-700">
                   {children}
                 </h3>
               ),
               p: ({ children }) => (
-                <p className="font-plex-mono text-xs leading-relaxed mb-4 text-gray-800">
+                <p className="font-sans text-xs leading-relaxed mb-4 text-gray-800">
                   {children}
                 </p>
               ),
               ul: ({ children }) => (
-                <ul className="font-plex-mono text-xs leading-relaxed mb-4 space-y-1 pl-5 list-disc marker:text-gray-400">
+                <ul className="font-sans text-xs leading-relaxed mb-4 space-y-1 pl-5 list-disc marker:text-gray-400">
                   {children}
                 </ul>
               ),
               ol: ({ children }) => (
-                <ol className="font-plex-mono text-xs leading-relaxed mb-4 space-y-1 pl-5 list-decimal marker:text-gray-500">
+                <ol className="font-sans text-xs leading-relaxed mb-4 space-y-1 pl-5 list-decimal marker:text-gray-500">
                   {children}
                 </ol>
               ),
               li: ({ children }) => (
-                <li className="font-plex-mono text-xs text-gray-800 pl-1">
+                <li className="font-sans text-xs text-gray-800 pl-1">
                   {children}
                 </li>
               ),
@@ -98,7 +98,7 @@ export default function HomeClient({ methodology }: { methodology: string }) {
                 <em className="italic text-gray-700">{children}</em>
               ),
               pre: ({ children }) => (
-                <pre className="bg-white border border-gray-200 px-4 py-3 font-plex-mono text-xs overflow-x-auto mb-4 leading-relaxed whitespace-pre">
+                <pre className="bg-white border border-gray-200 px-4 py-3 font-sans text-xs overflow-x-auto mb-4 leading-relaxed whitespace-pre">
                   {children}
                 </pre>
               ),
@@ -106,16 +106,16 @@ export default function HomeClient({ methodology }: { methodology: string }) {
                 // Inside a pre (block) vs inline — check for language class or multiline
                 const isBlock = !!className || String(children).includes('\n')
                 return isBlock ? (
-                  <code className="font-plex-mono text-xs">{children}</code>
+                  <code className="font-sans text-xs">{children}</code>
                 ) : (
-                  <code className="font-plex-mono text-xs bg-gray-100 px-1 py-0.5">
+                  <code className="font-sans text-xs bg-gray-100 px-1 py-0.5">
                     {children}
                   </code>
                 )
               },
               table: ({ children }) => (
                 <div className="overflow-x-auto mb-6">
-                  <table className="w-full font-plex-mono text-xs border-collapse">
+                  <table className="w-full font-sans text-xs border-collapse">
                     {children}
                   </table>
                 </div>
@@ -137,7 +137,7 @@ export default function HomeClient({ methodology }: { methodology: string }) {
                 <hr className="border-0 border-t border-gray-200 my-8" />
               ),
               blockquote: ({ children }) => (
-                <blockquote className="border-l-4 border-black pl-5 my-6 font-space-mono text-sm text-black leading-relaxed">
+                <blockquote className="border-l-4 border-black pl-5 my-6 font-sans text-sm text-black leading-relaxed">
                   {children}
                 </blockquote>
               ),
@@ -166,9 +166,9 @@ export default function HomeClient({ methodology }: { methodology: string }) {
             ].map(({ quote, name, title, note, photo }) => (
               <div key={name} className="border border-black p-5 flex flex-col justify-between gap-4">
                 <div>
-                  <span className="font-space-mono text-3xl text-gray-200 leading-none select-none">"</span>
-                  <p className="font-space-mono text-sm leading-relaxed text-black -mt-2">{quote}</p>
-                  <span className="font-space-mono text-3xl text-gray-200 leading-none select-none float-right">"</span>
+                  <span className="font-sans text-3xl text-gray-200 leading-none select-none">"</span>
+                  <p className="font-sans text-sm leading-relaxed text-black -mt-2">{quote}</p>
+                  <span className="font-sans text-3xl text-gray-200 leading-none select-none float-right">"</span>
                 </div>
                 <div className="border-t border-gray-200 pt-3 clear-both flex items-center gap-3">
                   <Image
@@ -179,9 +179,9 @@ export default function HomeClient({ methodology }: { methodology: string }) {
                     className="rounded-full flex-shrink-0 grayscale"
                   />
                   <div>
-                    <p className="font-space-mono text-xs font-bold uppercase tracking-widest">{name}</p>
-                    <p className="font-plex-mono text-xs text-gray-500">{title}</p>
-                    <p className="font-plex-mono text-[10px] text-gray-400 uppercase tracking-widest mt-0.5">{note}</p>
+                    <p className="font-sans text-xs font-bold uppercase tracking-widest">{name}</p>
+                    <p className="font-sans text-xs text-gray-500">{title}</p>
+                    <p className="font-sans text-[10px] text-gray-400 uppercase tracking-widest mt-0.5">{note}</p>
                   </div>
                 </div>
               </div>
@@ -190,31 +190,31 @@ export default function HomeClient({ methodology }: { methodology: string }) {
 
           <ReactMarkdown remarkPlugins={[remarkGfm]} components={{
             h2: ({ children }) => (
-              <h2 className="font-space-mono text-sm font-bold uppercase tracking-widest border-b border-gray-300 pb-1 mb-4 mt-10">
+              <h2 className="font-sans text-sm font-bold uppercase tracking-widest border-b border-gray-300 pb-1 mb-4 mt-10">
                 {children}
               </h2>
             ),
             h3: ({ children }) => (
-              <h3 className="font-space-mono text-xs font-bold uppercase tracking-widest mb-3 mt-6 text-gray-700">
+              <h3 className="font-sans text-xs font-bold uppercase tracking-widest mb-3 mt-6 text-gray-700">
                 {children}
               </h3>
             ),
             p: ({ children }) => (
-              <p className="font-plex-mono text-xs leading-relaxed mb-4 text-gray-800">{children}</p>
+              <p className="font-sans text-xs leading-relaxed mb-4 text-gray-800">{children}</p>
             ),
             strong: ({ children }) => <strong className="font-bold text-black">{children}</strong>,
             ul: ({ children }) => (
-              <ul className="font-plex-mono text-xs leading-relaxed mb-4 space-y-1 pl-5 list-disc marker:text-gray-400">{children}</ul>
+              <ul className="font-sans text-xs leading-relaxed mb-4 space-y-1 pl-5 list-disc marker:text-gray-400">{children}</ul>
             ),
             ol: ({ children }) => (
-              <ol className="font-plex-mono text-xs leading-relaxed mb-4 space-y-1 pl-5 list-decimal marker:text-gray-500">{children}</ol>
+              <ol className="font-sans text-xs leading-relaxed mb-4 space-y-1 pl-5 list-decimal marker:text-gray-500">{children}</ol>
             ),
             li: ({ children }) => (
-              <li className="font-plex-mono text-xs text-gray-800 pl-1">{children}</li>
+              <li className="font-sans text-xs text-gray-800 pl-1">{children}</li>
             ),
             table: ({ children }) => (
               <div className="overflow-x-auto mb-6">
-                <table className="w-full font-plex-mono text-xs border-collapse">{children}</table>
+                <table className="w-full font-sans text-xs border-collapse">{children}</table>
               </div>
             ),
             thead: ({ children }) => <thead className="border-b border-black">{children}</thead>,
@@ -225,13 +225,13 @@ export default function HomeClient({ methodology }: { methodology: string }) {
               <td className="py-1 pr-4 border-b border-gray-100 text-gray-700">{children}</td>
             ),
             pre: ({ children }) => (
-              <pre className="bg-white border border-gray-200 px-4 py-3 font-plex-mono text-xs overflow-x-auto mb-4 leading-relaxed whitespace-pre">{children}</pre>
+              <pre className="bg-white border border-gray-200 px-4 py-3 font-sans text-xs overflow-x-auto mb-4 leading-relaxed whitespace-pre">{children}</pre>
             ),
             code: ({ children, className }) => {
               const isBlock = !!className || String(children).includes('\n')
               return isBlock
-                ? <code className="font-plex-mono text-xs">{children}</code>
-                : <code className="font-plex-mono text-xs bg-gray-100 px-1 py-0.5">{children}</code>
+                ? <code className="font-sans text-xs">{children}</code>
+                : <code className="font-sans text-xs bg-gray-100 px-1 py-0.5">{children}</code>
             },
             hr: () => <hr className="border-0 border-t border-gray-200 my-8" />,
           }}>

@@ -180,14 +180,14 @@ export default function TiltTab({ configs, results, onTiltSaved }: Props) {
       {/* Header */}
       <div className="border-b border-[#7a0000] pb-4 mb-6">
         <div className="flex items-baseline gap-3 mb-1">
-          <span className="font-space-mono text-2xl font-bold uppercase tracking-tight text-[#7a0000]">
+          <span className="font-sans text-2xl font-bold uppercase tracking-tight text-[#7a0000]">
             Active Tilt Portfolio
           </span>
-          <span className="font-plex-mono text-xs text-gray-400 uppercase tracking-widest">
+          <span className="font-sans text-xs text-gray-400 uppercase tracking-widest">
             Smart Beta Overlay
           </span>
         </div>
-        <p className="font-plex-mono text-xs text-gray-500 max-w-2xl">
+        <p className="font-sans text-xs text-gray-500 max-w-2xl">
           Start from a replication portfolio's factor profile and apply tilts.
           The optimizer draws from securities across all replication portfolios (25–40 positions).
         </p>
@@ -199,7 +199,7 @@ export default function TiltTab({ configs, results, onTiltSaved }: Props) {
 
           {/* Foundational selector */}
           <div>
-            <h3 className="font-space-mono text-xs uppercase tracking-widest mb-3">
+            <h3 className="font-sans text-xs uppercase tracking-widest mb-3">
               Foundational Portfolio
             </h3>
             <div className="space-y-1">
@@ -208,7 +208,7 @@ export default function TiltTab({ configs, results, onTiltSaved }: Props) {
                   key={c.slot}
                   onClick={() => setFoundationalSlot(c.slot)}
                   className={[
-                    'w-full text-left px-3 py-2 font-plex-mono text-xs uppercase tracking-widest border',
+                    'w-full text-left px-3 py-2 font-sans text-xs uppercase tracking-widest border',
                     foundationalSlot === c.slot
                       ? 'bg-black text-white border-black'
                       : 'bg-white text-black border-black hover:bg-gray-100',
@@ -228,7 +228,7 @@ export default function TiltTab({ configs, results, onTiltSaved }: Props) {
 
           {/* Optimization mode */}
           <div>
-            <h3 className="font-space-mono text-xs uppercase tracking-widest mb-3">
+            <h3 className="font-sans text-xs uppercase tracking-widest mb-3">
               Optimization Model
             </h3>
             <div className="space-y-2">
@@ -238,7 +238,7 @@ export default function TiltTab({ configs, results, onTiltSaved }: Props) {
               ].map((opt) => (
                 <label
                   key={opt.value}
-                  className="flex items-start gap-3 cursor-pointer font-plex-mono text-xs"
+                  className="flex items-start gap-3 cursor-pointer font-sans text-xs"
                 >
                   <input
                     type="radio"
@@ -262,27 +262,27 @@ export default function TiltTab({ configs, results, onTiltSaved }: Props) {
             <button
               onClick={handleOptimize}
               disabled={!!isRunning || configured.length === 0}
-              className="border border-black px-4 py-1.5 font-plex-mono text-xs uppercase tracking-widest bg-black text-white hover:bg-gray-800 disabled:opacity-40"
+              className="border border-black px-4 py-1.5 font-sans text-xs uppercase tracking-widest bg-black text-white hover:bg-gray-800 disabled:opacity-40"
             >
               {isRunning ? 'Running…' : 'Optimize'}
             </button>
             <button
               onClick={handleReset}
               disabled={!!isRunning}
-              className="border border-black px-4 py-1.5 font-plex-mono text-xs uppercase tracking-widest hover:bg-gray-100 disabled:opacity-40"
+              className="border border-black px-4 py-1.5 font-sans text-xs uppercase tracking-widest hover:bg-gray-100 disabled:opacity-40"
             >
               Reset
             </button>
             <button
               onClick={handleRegimeLoad}
               disabled={regimeLoading || !!isRunning}
-              className="border border-[#7a0000] text-[#7a0000] px-4 py-1.5 font-plex-mono text-xs uppercase tracking-widest hover:bg-[#7a0000] hover:text-white disabled:opacity-40"
+              className="border border-[#7a0000] text-[#7a0000] px-4 py-1.5 font-sans text-xs uppercase tracking-widest hover:bg-[#7a0000] hover:text-white disabled:opacity-40"
             >
               {regimeLoading ? 'Loading…' : 'Regime Aware Loading'}
             </button>
           </div>
           {regimeName && (
-            <p className="font-plex-mono text-[10px] text-[#7a0000] uppercase tracking-widest">
+            <p className="font-sans text-[10px] text-[#7a0000] uppercase tracking-widest">
               Sliders set for: {regimeName} regime
             </p>
           )}
@@ -290,7 +290,7 @@ export default function TiltTab({ configs, results, onTiltSaved }: Props) {
           {/* Progress */}
           {stage && (
             <div>
-              <div className="flex justify-between font-plex-mono text-xs uppercase tracking-widest mb-1">
+              <div className="flex justify-between font-sans text-xs uppercase tracking-widest mb-1">
                 <span>{stage}</span>
                 <span>{progress}%</span>
               </div>
@@ -303,22 +303,22 @@ export default function TiltTab({ configs, results, onTiltSaved }: Props) {
             </div>
           )}
           {error && (
-            <p className="font-plex-mono text-xs text-red-700 uppercase tracking-widest">{error}</p>
+            <p className="font-sans text-xs text-red-700 uppercase tracking-widest">{error}</p>
           )}
         </div>
 
         {/* Right: factor sliders */}
         <div>
-          <h3 className="font-space-mono text-xs uppercase tracking-widest mb-4">
+          <h3 className="font-sans text-xs uppercase tracking-widest mb-4">
             Factor Exposure Adjustments
             {foundResult && (
-              <span className="ml-2 font-normal text-gray-400 normal-case tracking-normal">
+              <span className="ml-2 font-light text-gray-400 normal-case tracking-normal">
                 baseline: {configs.find((c) => c.slot === foundationalSlot)?.ticker}
               </span>
             )}
           </h3>
           {configured.length === 0 ? (
-            <p className="font-plex-mono text-xs text-gray-500 uppercase tracking-widest">
+            <p className="font-sans text-xs text-gray-500 uppercase tracking-widest">
               No replication portfolios configured yet.
             </p>
           ) : (
@@ -335,7 +335,7 @@ export default function TiltTab({ configs, results, onTiltSaved }: Props) {
       {tiltResult && (
         <div className="mt-10 space-y-8">
           <div className="border-t border-[#7a0000] pt-6">
-            <h3 className="font-space-mono text-xs uppercase tracking-widest text-[#7a0000] mb-6">
+            <h3 className="font-sans text-xs uppercase tracking-widest text-[#7a0000] mb-6">
               Tilt Portfolio Results — {tiltResult.portfolio.length} Positions
             </h3>
           </div>
@@ -364,7 +364,7 @@ export default function TiltTab({ configs, results, onTiltSaved }: Props) {
           {/* Save section */}
           {latestRunId && (
             <div className="border-t border-gray-200 pt-6 mt-2">
-              <h3 className="font-space-mono text-xs uppercase tracking-widest mb-3">
+              <h3 className="font-sans text-xs uppercase tracking-widest mb-3">
                 Save this Portfolio
               </h3>
               <div className="flex items-center gap-3">
@@ -373,18 +373,18 @@ export default function TiltTab({ configs, results, onTiltSaved }: Props) {
                   value={saveName}
                   onChange={(e) => { setSaveName(e.target.value); setSaveMsg('') }}
                   placeholder="Portfolio name…"
-                  className="border border-black px-3 py-1.5 font-plex-mono text-xs w-56 bg-transparent focus:outline-none focus:ring-1 focus:ring-black"
+                  className="border border-black px-3 py-1.5 font-sans text-xs w-56 bg-transparent focus:outline-none focus:ring-1 focus:ring-black"
                 />
                 <button
                   onClick={handleSave}
                   disabled={saving || !saveName.trim()}
-                  className="border border-black px-4 py-1.5 font-plex-mono text-xs uppercase tracking-widest hover:bg-black hover:text-white disabled:opacity-40"
+                  className="border border-black px-4 py-1.5 font-sans text-xs uppercase tracking-widest hover:bg-black hover:text-white disabled:opacity-40"
                 >
                   {saving ? 'Saving…' : 'Save'}
                 </button>
               </div>
               {saveMsg && (
-                <p className={`font-plex-mono text-xs mt-2 uppercase tracking-widest ${saveMsg.startsWith('Save failed') ? 'text-red-700' : 'text-gray-500'}`}>
+                <p className={`font-sans text-xs mt-2 uppercase tracking-widest ${saveMsg.startsWith('Save failed') ? 'text-red-700' : 'text-gray-500'}`}>
                   {saveMsg}
                 </p>
               )}

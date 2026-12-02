@@ -49,10 +49,10 @@ export default function PortfolioTable({ holdings, sortable = false }: Props) {
 
   return (
     <div>
-      <h2 className="font-space-mono text-xs uppercase tracking-widest mb-2">
+      <h2 className="font-sans text-xs uppercase tracking-widest mb-2">
         Replicating Portfolio — {active.length} Positions
       </h2>
-      <table className="w-full font-plex-mono text-xs border-collapse">
+      <table className="w-full font-sans text-xs border-collapse">
         <thead>
           <tr className="border-b border-black">
             {COLS.map(({ label, key, num }, i) => {
@@ -64,7 +64,7 @@ export default function PortfolioTable({ holdings, sortable = false }: Props) {
                   className={[
                     'py-1 px-2 font-bold uppercase tracking-widest',
                     i <= 1 ? 'text-left' : 'text-right',
-                    sortable ? 'cursor-pointer select-none hover:text-black' : 'font-normal',
+                    sortable ? 'cursor-pointer select-none hover:text-black' : 'font-light',
                     active ? 'text-black' : 'text-gray-400',
                   ].join(' ')}
                 >

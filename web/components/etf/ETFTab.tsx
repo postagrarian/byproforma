@@ -45,7 +45,7 @@ export default function ETFTab({ config, result, onConfigSaved, onResultUpdated 
   if (!config.isConfigured) {
     return (
       <div className="p-6">
-        <p className="font-plex-mono text-sm text-gray-500 mb-4 uppercase tracking-widest">
+        <p className="font-sans text-sm text-gray-500 mb-4 uppercase tracking-widest">
           No ETF configured for this slot.
         </p>
         <SettingsDrawer
@@ -81,7 +81,7 @@ export default function ETFTab({ config, result, onConfigSaved, onResultUpdated 
       </div>
 
       {!result ? (
-        <p className="font-plex-mono text-sm text-gray-500 uppercase tracking-widest">
+        <p className="font-sans text-sm text-gray-500 uppercase tracking-widest">
           No results yet — click Configure → Run Now to generate the first portfolio.
         </p>
       ) : (

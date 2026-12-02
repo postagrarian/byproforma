@@ -85,17 +85,17 @@ function PerformanceCard({ e }: { e: PerfEntry }) {
       {/* Header */}
       <div className="flex items-baseline justify-between border-b border-gray-100 pb-3 mb-4">
         <div>
-          <p className="font-plex-mono text-[10px] text-gray-400 uppercase tracking-widest">
+          <p className="font-sans text-[10px] text-gray-400 uppercase tracking-widest">
             Daily Performance Report
           </p>
-          <p className="font-space-mono text-xs font-bold uppercase tracking-tight mt-0.5">
+          <p className="font-sans text-xs font-bold uppercase tracking-tight mt-0.5">
             {fmtDate(e.date)}
           </p>
         </div>
         {e.cumulative_return != null && (
           <div className="text-right">
-            <p className="font-plex-mono text-[10px] text-gray-400 uppercase tracking-widest">Cumulative</p>
-            <p className={`font-space-mono text-sm font-bold ${e.cumulative_return >= 100 ? 'text-black' : 'text-red-700'}`}>
+            <p className="font-sans text-[10px] text-gray-400 uppercase tracking-widest">Cumulative</p>
+            <p className={`font-sans text-sm font-bold ${e.cumulative_return >= 100 ? 'text-black' : 'text-red-700'}`}>
               {e.cumulative_return.toFixed(2)}
             </p>
           </div>
@@ -106,7 +106,7 @@ function PerformanceCard({ e }: { e: PerfEntry }) {
       <div className="mb-5">
         <div className={`${col4} mb-1`}>
           {[e.live_portfolio_name, 'S&P 500', e.foundational_ticker, 'A / D'].map((h, i) => (
-            <p key={h} className={`font-plex-mono text-[10px] font-bold uppercase tracking-widest truncate ${i > 0 ? 'text-right' : ''}`}>{h}</p>
+            <p key={h} className={`font-sans text-[10px] font-bold uppercase tracking-widest truncate ${i > 0 ? 'text-right' : ''}`}>{h}</p>
           ))}
         </div>
         <div className={col4}>
@@ -116,7 +116,7 @@ function PerformanceCard({ e }: { e: PerfEntry }) {
             { value: e.etf_return,       render: pct(e.etf_return)       },
             { value: adRatio != null ? (e.advances! / e.declines!) - 1 : null, render: adRatio ?? '—' },
           ].map(({ value, render }, i) => (
-            <p key={i} className={`font-plex-mono text-sm tabular-nums ${pctColor(value)} ${i > 0 ? 'text-right' : ''}`}>
+            <p key={i} className={`font-sans text-sm tabular-nums ${pctColor(value)} ${i > 0 ? 'text-right' : ''}`}>
               {render}
             </p>
           ))}
@@ -130,13 +130,13 @@ function PerformanceCard({ e }: { e: PerfEntry }) {
           { label: 'Top Losers',  items: e.top_losers,  pos: false },
         ].map(({ label, items, pos }) => (
           <div key={label}>
-            <p className="font-plex-mono text-[10px] font-bold uppercase tracking-widest mb-2">{label}</p>
+            <p className="font-sans text-[10px] font-bold uppercase tracking-widest mb-2">{label}</p>
             <div className="space-y-1">
               {(items || []).map((h) => (
                 <div key={h.ticker} className="grid grid-cols-[auto_1fr_auto] gap-x-2 items-baseline">
-                  <span className="font-plex-mono text-xs font-bold">{h.ticker}</span>
-                  <span className="font-plex-mono text-[10px] text-gray-400 truncate">{h.name}</span>
-                  <span className={`font-plex-mono text-xs tabular-nums ${pos ? 'text-black' : 'text-red-700'}`}>
+                  <span className="font-sans text-xs font-bold">{h.ticker}</span>
+                  <span className="font-sans text-[10px] text-gray-400 truncate">{h.name}</span>
+                  <span className={`font-sans text-xs tabular-nums ${pos ? 'text-black' : 'text-red-700'}`}>
                     {h.return_pct >= 0 ? '+' : ''}{h.return_pct.toFixed(2)}%
                   </span>
                 </div>
@@ -149,20 +149,20 @@ function PerformanceCard({ e }: { e: PerfEntry }) {
       {/* Sector returns vs S&P sector ETFs */}
       {e.sector_data == null && (
         <div className="border-t border-gray-100 pt-4">
-          <p className="font-plex-mono text-[10px] text-gray-400 uppercase tracking-widest">
+          <p className="font-sans text-[10px] text-gray-400 uppercase tracking-widest">
             Sector data unavailable for this date
           </p>
         </div>
       )}
       {sectorsSorted.length > 0 && (
         <div className="border-t border-gray-100 pt-4">
-          <p className="font-plex-mono text-[10px] font-bold uppercase tracking-widest mb-3">
+          <p className="font-sans text-[10px] font-bold uppercase tracking-widest mb-3">
             Sector Returns — vs S&P Sectors
           </p>
           <div className="space-y-1">
             <div className="grid grid-cols-[minmax(0,1fr)_5rem_5rem_4rem] pb-1 border-b border-gray-100">
               {['Sector', 'Portfolio', 'S&P ETF', 'Delta'].map((h, i) => (
-                <p key={h} className={`font-plex-mono text-[9px] font-bold uppercase tracking-widest ${i > 0 ? 'text-right' : ''}`}>{h}</p>
+                <p key={h} className={`font-sans text-[9px] font-bold uppercase tracking-widest ${i > 0 ? 'text-right' : ''}`}>{h}</p>
               ))}
             </div>
             {sectorsSorted.map((sector) => {
@@ -173,14 +173,14 @@ function PerformanceCard({ e }: { e: PerfEntry }) {
                 : null
               return (
                 <div key={sector} className="grid grid-cols-[minmax(0,1fr)_5rem_5rem_4rem] items-baseline">
-                  <span className="font-plex-mono text-[10px] text-gray-700 truncate pr-2">{sector}</span>
-                  <span className={`font-plex-mono text-[10px] tabular-nums text-right ${pctColor(port?.return_pct ?? null)}`}>
+                  <span className="font-sans text-[10px] text-gray-700 truncate pr-2">{sector}</span>
+                  <span className={`font-sans text-[10px] tabular-nums text-right ${pctColor(port?.return_pct ?? null)}`}>
                     {port?.return_pct != null ? `${port.return_pct >= 0 ? '+' : ''}${port.return_pct.toFixed(2)}%` : '—'}
                   </span>
-                  <span className={`font-plex-mono text-[10px] tabular-nums text-right ${pctColor(etf?.return_pct ?? null)}`}>
+                  <span className={`font-sans text-[10px] tabular-nums text-right ${pctColor(etf?.return_pct ?? null)}`}>
                     {etf?.return_pct != null ? `${etf.return_pct >= 0 ? '+' : ''}${etf.return_pct.toFixed(2)}%` : '—'}
                   </span>
-                  <span className={`font-plex-mono text-[10px] tabular-nums text-right ${pctColor(delta)}`}>
+                  <span className={`font-sans text-[10px] tabular-nums text-right ${pctColor(delta)}`}>
                     {delta != null ? `${delta >= 0 ? '+' : ''}${delta.toFixed(2)}%` : '—'}
                   </span>
                 </div>
@@ -198,24 +198,24 @@ function BlogCard({ e, onDelete }: { e: BlogEntry; onDelete: (id: number) => voi
     <article className="border border-gray-200 p-5">
       <div className="flex items-baseline justify-between border-b border-gray-100 pb-3 mb-4">
         <div>
-          <p className="font-plex-mono text-[10px] text-gray-400 uppercase tracking-widest">Commentary</p>
-          <p className="font-space-mono text-xs font-bold uppercase tracking-tight mt-0.5">
+          <p className="font-sans text-[10px] text-gray-400 uppercase tracking-widest">Commentary</p>
+          <p className="font-sans text-xs font-bold uppercase tracking-tight mt-0.5">
             {e.title || fmtDate(e.date)}
           </p>
           {e.title && (
-            <p className="font-plex-mono text-[10px] text-gray-400 uppercase tracking-widest mt-0.5">
+            <p className="font-sans text-[10px] text-gray-400 uppercase tracking-widest mt-0.5">
               {fmtDate(e.date)}
             </p>
           )}
         </div>
         <button
           onClick={() => { if (confirm('Delete this post?')) onDelete(e.id) }}
-          className="font-plex-mono text-[10px] text-gray-300 hover:text-red-700 uppercase tracking-widest ml-4 flex-shrink-0"
+          className="font-sans text-[10px] text-gray-300 hover:text-red-700 uppercase tracking-widest ml-4 flex-shrink-0"
         >
           Delete
         </button>
       </div>
-      <div className="font-plex-mono text-xs text-gray-800 leading-relaxed">
+      <div className="font-sans text-xs text-gray-800 leading-relaxed">
         <ReactMarkdown remarkPlugins={[remarkGfm]}
           components={{
             p:      ({ children }) => <p className="mb-2">{children}</p>,
@@ -264,7 +264,7 @@ function WriteForm({ onSaved }: { onSaved: (entry: BlogEntry) => void }) {
     return (
       <button
         onClick={() => setOpen(true)}
-        className="font-plex-mono text-xs border border-black px-4 py-1.5 uppercase tracking-widest hover:bg-black hover:text-white"
+        className="font-sans text-xs border border-black px-4 py-1.5 uppercase tracking-widest hover:bg-black hover:text-white"
       >
         + Write Post
       </button>
@@ -279,13 +279,13 @@ function WriteForm({ onSaved }: { onSaved: (entry: BlogEntry) => void }) {
           placeholder="Title (optional)"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          className="flex-1 font-space-mono text-sm border-b border-gray-200 pb-1 bg-transparent focus:outline-none focus:border-black uppercase tracking-tight"
+          className="flex-1 font-sans text-sm border-b border-gray-200 pb-1 bg-transparent focus:outline-none focus:border-black uppercase tracking-tight"
         />
         <input
           type="date"
           value={date}
           onChange={(e) => setDate(e.target.value)}
-          className="font-plex-mono text-xs border-b border-gray-200 pb-1 bg-transparent focus:outline-none focus:border-black"
+          className="font-sans text-xs border-b border-gray-200 pb-1 bg-transparent focus:outline-none focus:border-black"
         />
       </div>
       <textarea
@@ -293,19 +293,19 @@ function WriteForm({ onSaved }: { onSaved: (entry: BlogEntry) => void }) {
         value={content}
         onChange={(e) => setContent(e.target.value)}
         rows={6}
-        className="w-full font-plex-mono text-xs bg-transparent border border-gray-200 p-3 focus:outline-none focus:border-black resize-y"
+        className="w-full font-sans text-xs bg-transparent border border-gray-200 p-3 focus:outline-none focus:border-black resize-y"
       />
       <div className="flex gap-3">
         <button
           onClick={handleSave}
           disabled={saving || !content.trim()}
-          className="font-plex-mono text-xs border border-black px-4 py-1.5 uppercase tracking-widest bg-black text-white hover:bg-gray-800 disabled:opacity-40"
+          className="font-sans text-xs border border-black px-4 py-1.5 uppercase tracking-widest bg-black text-white hover:bg-gray-800 disabled:opacity-40"
         >
           {saving ? 'Saving…' : 'Publish'}
         </button>
         <button
           onClick={() => setOpen(false)}
-          className="font-plex-mono text-xs border border-black px-4 py-1.5 uppercase tracking-widest hover:bg-gray-100"
+          className="font-sans text-xs border border-black px-4 py-1.5 uppercase tracking-widest hover:bg-gray-100"
         >
           Cancel
         </button>
@@ -460,8 +460,8 @@ export default function NotesPage() {
   return (
     <LandingLayout>
       <div className="mb-8">
-        <h2 className="font-space-mono text-lg font-bold uppercase tracking-tight mb-1">Notes</h2>
-        <p className="font-plex-mono text-xs text-gray-500 uppercase tracking-widest">
+        <h2 className="font-sans text-lg font-bold uppercase tracking-tight mb-1">Notes</h2>
+        <p className="font-sans text-xs text-gray-500 uppercase tracking-widest">
           Performance journal · Research · Commentary
         </p>
       </div>
@@ -475,15 +475,15 @@ export default function NotesPage() {
 
       {/* Feed header with write button */}
       <div className="flex items-center justify-between mb-4">
-        <h3 className="font-space-mono text-xs uppercase tracking-widest text-gray-500">Feed</h3>
+        <h3 className="font-sans text-xs uppercase tracking-widest text-gray-500">Feed</h3>
         <WriteForm onSaved={handleBlogSaved} />
       </div>
 
       {loading ? (
-        <p className="font-plex-mono text-xs text-gray-400 uppercase tracking-widest">Loading…</p>
+        <p className="font-sans text-xs text-gray-400 uppercase tracking-widest">Loading…</p>
       ) : entries.length === 0 ? (
         <div className="border border-gray-200 p-8 text-center">
-          <p className="font-plex-mono text-xs text-gray-400 uppercase tracking-widest">
+          <p className="font-sans text-xs text-gray-400 uppercase tracking-widest">
             No entries yet — write a post or designate a Live Portfolio to start tracking performance.
           </p>
         </div>

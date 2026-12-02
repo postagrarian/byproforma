@@ -15,16 +15,16 @@ export default function SectorTable({ rows, etfTicker }: Props) {
   const sorted = [...rows].sort((a, b) => b.etfWeight - a.etfWeight)
   return (
     <div>
-      <h2 className="font-space-mono text-xs uppercase tracking-widest mb-2">
+      <h2 className="font-sans text-xs uppercase tracking-widest mb-2">
         Sector Weights
       </h2>
-      <table className="w-full font-plex-mono text-xs border-collapse">
+      <table className="w-full font-sans text-xs border-collapse">
         <thead>
           <tr className="border-b border-black">
-            <th className="text-left py-1 pr-4 font-normal uppercase tracking-widest">Sector</th>
-            <th className="text-right py-1 px-3 font-normal uppercase tracking-widest">{etfTicker}</th>
-            <th className="text-right py-1 px-3 font-normal uppercase tracking-widest">Portfolio</th>
-            <th className="text-right py-1 pl-3 font-normal uppercase tracking-widest">Diff</th>
+            <th className="text-left py-1 pr-4 font-light uppercase tracking-widest">Sector</th>
+            <th className="text-right py-1 px-3 font-light uppercase tracking-widest">{etfTicker}</th>
+            <th className="text-right py-1 px-3 font-light uppercase tracking-widest">Portfolio</th>
+            <th className="text-right py-1 pl-3 font-light uppercase tracking-widest">Diff</th>
           </tr>
         </thead>
         <tbody>

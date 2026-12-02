@@ -137,16 +137,16 @@ export default function ActiveTiltWizard({ tilt, onClose, onCommitted }: Props) 
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#7a0000] px-6 py-4 sticky top-0 bg-white z-10">
           <div>
-            <span className="font-space-mono text-lg font-bold uppercase tracking-tight text-[#7a0000]">
+            <span className="font-sans text-lg font-bold uppercase tracking-tight text-[#7a0000]">
               Rebalance
             </span>
-            <span className="ml-3 font-plex-mono text-xs text-gray-400 uppercase tracking-widest">
+            <span className="ml-3 font-sans text-xs text-gray-400 uppercase tracking-widest">
               {step === 1 ? 'Set Targets' : 'Preview & Commit'}
             </span>
           </div>
           <button
             onClick={onClose}
-            className="font-plex-mono text-xs text-gray-400 hover:text-black uppercase tracking-widest"
+            className="font-sans text-xs text-gray-400 hover:text-black uppercase tracking-widest"
           >
             Close
           </button>
@@ -158,9 +158,9 @@ export default function ActiveTiltWizard({ tilt, onClose, onCommitted }: Props) 
           {step === 1 && (
             <>
               <div>
-                <h3 className="font-space-mono text-xs uppercase tracking-widest mb-4">
+                <h3 className="font-sans text-xs uppercase tracking-widest mb-4">
                   Factor Targets
-                  <span className="ml-2 font-normal text-gray-400 normal-case tracking-normal">
+                  <span className="ml-2 font-light text-gray-400 normal-case tracking-normal">
                     baseline: {tilt.foundationalTicker}
                   </span>
                 </h3>
@@ -171,7 +171,7 @@ export default function ActiveTiltWizard({ tilt, onClose, onCommitted }: Props) 
                     const changed = Math.abs(val - current) > 0.005
                     return (
                       <div key={fd.factor}>
-                        <div className="flex justify-between font-plex-mono text-xs mb-1">
+                        <div className="flex justify-between font-sans text-xs mb-1">
                           <span className="uppercase tracking-widest">{fd.label}</span>
                           <div className="flex gap-4 text-gray-500">
                             <span>Current: {current.toFixed(3)}</span>
@@ -191,7 +191,7 @@ export default function ActiveTiltWizard({ tilt, onClose, onCommitted }: Props) 
                           }
                           className="w-full accent-[#7a0000]"
                         />
-                        <div className="flex justify-between font-plex-mono text-[10px] text-gray-400 mt-0.5">
+                        <div className="flex justify-between font-sans text-[10px] text-gray-400 mt-0.5">
                           <span>{fd.min}</span>
                           <span>{fd.max}</span>
                         </div>
@@ -203,14 +203,14 @@ export default function ActiveTiltWizard({ tilt, onClose, onCommitted }: Props) 
 
               {/* Aggressiveness dial */}
               <div className="border-t border-gray-100 pt-6">
-                <h3 className="font-space-mono text-xs uppercase tracking-widest mb-1">
+                <h3 className="font-sans text-xs uppercase tracking-widest mb-1">
                   Aggressiveness
                 </h3>
-                <p className="font-plex-mono text-[10px] text-gray-400 uppercase tracking-widest mb-4">
+                <p className="font-sans text-[10px] text-gray-400 uppercase tracking-widest mb-4">
                   Conservative minimises turnover · Aggressive chases factor targets
                 </p>
                 <div className="flex items-center gap-4">
-                  <span className="font-plex-mono text-[10px] text-gray-500 w-20 uppercase tracking-widest">
+                  <span className="font-sans text-[10px] text-gray-500 w-20 uppercase tracking-widest">
                     Conservative
                   </span>
                   <input
@@ -222,28 +222,28 @@ export default function ActiveTiltWizard({ tilt, onClose, onCommitted }: Props) 
                     onChange={(e) => setAlpha(parseInt(e.target.value))}
                     className="flex-1 accent-[#7a0000]"
                   />
-                  <span className="font-plex-mono text-[10px] text-gray-500 w-20 text-right uppercase tracking-widest">
+                  <span className="font-sans text-[10px] text-gray-500 w-20 text-right uppercase tracking-widest">
                     Aggressive
                   </span>
                 </div>
-                <div className="text-center font-plex-mono text-sm font-bold mt-2">{alpha}%</div>
+                <div className="text-center font-sans text-sm font-bold mt-2">{alpha}%</div>
               </div>
 
               {error && (
-                <p className="font-plex-mono text-xs text-red-700 uppercase tracking-widest">{error}</p>
+                <p className="font-sans text-xs text-red-700 uppercase tracking-widest">{error}</p>
               )}
 
               <div className="flex gap-3">
                 <button
                   onClick={handlePreview}
                   disabled={loading}
-                  className="border border-black px-5 py-2 font-plex-mono text-xs uppercase tracking-widest bg-black text-white hover:bg-gray-800 disabled:opacity-40"
+                  className="border border-black px-5 py-2 font-sans text-xs uppercase tracking-widest bg-black text-white hover:bg-gray-800 disabled:opacity-40"
                 >
                   {loading ? 'Computing…' : 'Preview Trades'}
                 </button>
                 <button
                   onClick={onClose}
-                  className="border border-black px-5 py-2 font-plex-mono text-xs uppercase tracking-widest hover:bg-gray-100"
+                  className="border border-black px-5 py-2 font-sans text-xs uppercase tracking-widest hover:bg-gray-100"
                 >
                   Cancel
                 </button>
@@ -256,16 +256,16 @@ export default function ActiveTiltWizard({ tilt, onClose, onCommitted }: Props) 
             <>
               {/* Factor comparison */}
               <div>
-                <h3 className="font-space-mono text-xs uppercase tracking-widest mb-3">
+                <h3 className="font-sans text-xs uppercase tracking-widest mb-3">
                   Factor Exposure
                 </h3>
-                <table className="w-full font-plex-mono text-xs border-collapse">
+                <table className="w-full font-sans text-xs border-collapse">
                   <thead>
                     <tr className="border-b border-black">
                       {['Factor', 'Current', 'Target', 'After', 'Remaining Gap'].map((h) => (
                         <th
                           key={h}
-                          className="text-right first:text-left py-1 px-2 font-normal uppercase tracking-widest text-[10px]"
+                          className="text-right first:text-left py-1 px-2 font-light uppercase tracking-widest text-[10px]"
                         >
                           {h}
                         </th>
@@ -296,22 +296,22 @@ export default function ActiveTiltWizard({ tilt, onClose, onCommitted }: Props) 
 
               {/* Trade list */}
               <div>
-                <h3 className="font-space-mono text-xs uppercase tracking-widest mb-1">
+                <h3 className="font-sans text-xs uppercase tracking-widest mb-1">
                   Proposed Trades
                 </h3>
-                <p className="font-plex-mono text-[10px] text-gray-400 uppercase tracking-widest mb-3">
+                <p className="font-sans text-[10px] text-gray-400 uppercase tracking-widest mb-3">
                   {preview.trades.filter((t) => t.action !== 'hold').length} changes ·{' '}
                   {pct(buyTotal)} bought · {pct(sellTotal)} sold ·{' '}
                   Turnover: {pct(preview.turnover)}
                 </p>
                 <div className="overflow-x-auto">
-                  <table className="w-full font-plex-mono text-xs border-collapse">
+                  <table className="w-full font-sans text-xs border-collapse">
                     <thead>
                       <tr className="border-b border-black">
                         {['Ticker', 'Action', 'Current', 'Proposed', 'Δ'].map((h) => (
                           <th
                             key={h}
-                            className="text-right first:text-left py-1 px-2 font-normal uppercase tracking-widest text-[10px]"
+                            className="text-right first:text-left py-1 px-2 font-light uppercase tracking-widest text-[10px]"
                           >
                             {h}
                           </th>
@@ -358,7 +358,7 @@ export default function ActiveTiltWizard({ tilt, onClose, onCommitted }: Props) 
 
               {/* Commit */}
               <div className="border-t border-gray-200 pt-6 space-y-4">
-                <h3 className="font-space-mono text-xs uppercase tracking-widest">
+                <h3 className="font-sans text-xs uppercase tracking-widest">
                   Save Rebalanced Portfolio
                 </h3>
                 <div className="flex items-center gap-4 flex-wrap">
@@ -367,9 +367,9 @@ export default function ActiveTiltWizard({ tilt, onClose, onCommitted }: Props) 
                     value={name}
                     onChange={(e) => { setName(e.target.value); setCommitMsg('') }}
                     placeholder="Portfolio name…"
-                    className="border border-black px-3 py-1.5 font-plex-mono text-xs w-64 bg-transparent focus:outline-none focus:ring-1 focus:ring-black"
+                    className="border border-black px-3 py-1.5 font-sans text-xs w-64 bg-transparent focus:outline-none focus:ring-1 focus:ring-black"
                   />
-                  <label className="flex items-center gap-2 font-plex-mono text-xs cursor-pointer select-none">
+                  <label className="flex items-center gap-2 font-sans text-xs cursor-pointer select-none">
                     <input
                       type="checkbox"
                       checked={goLive}
@@ -379,20 +379,20 @@ export default function ActiveTiltWizard({ tilt, onClose, onCommitted }: Props) 
                   </label>
                 </div>
                 {commitMsg && (
-                  <p className="font-plex-mono text-xs text-red-700 uppercase tracking-widest">{commitMsg}</p>
+                  <p className="font-sans text-xs text-red-700 uppercase tracking-widest">{commitMsg}</p>
                 )}
                 <div className="flex gap-3">
                   <button
                     onClick={handleCommit}
                     disabled={committing || !name.trim()}
-                    className="border border-black px-5 py-2 font-plex-mono text-xs uppercase tracking-widest bg-black text-white hover:bg-gray-800 disabled:opacity-40"
+                    className="border border-black px-5 py-2 font-sans text-xs uppercase tracking-widest bg-black text-white hover:bg-gray-800 disabled:opacity-40"
                   >
                     {committing ? 'Saving…' : 'Commit'}
                   </button>
                   <button
                     onClick={() => { setStep(1); setPreview(null) }}
                     disabled={committing}
-                    className="border border-black px-5 py-2 font-plex-mono text-xs uppercase tracking-widest hover:bg-gray-100 disabled:opacity-40"
+                    className="border border-black px-5 py-2 font-sans text-xs uppercase tracking-widest hover:bg-gray-100 disabled:opacity-40"
                   >
                     Back
                   </button>

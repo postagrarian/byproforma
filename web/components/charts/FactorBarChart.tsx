@@ -26,7 +26,7 @@ export default function FactorBarChart({ rows, etfTicker }: Props) {
   const CustomTooltip = ({ active, payload, label }: any) => {
     if (!active || !payload?.length) return null
     return (
-      <div className="bg-white border border-black px-2 py-1 font-plex-mono text-xs uppercase tracking-widest space-y-0.5">
+      <div className="bg-white border border-black px-2 py-1 font-sans text-xs uppercase tracking-widest space-y-0.5">
         <div className="font-bold">{label}</div>
         {payload.map((p: any) => (
           <div key={p.dataKey} style={{ color: p.fill }}>
@@ -39,7 +39,7 @@ export default function FactorBarChart({ rows, etfTicker }: Props) {
 
   return (
     <div>
-      <h2 className="font-space-mono text-xs uppercase tracking-widest mb-3">
+      <h2 className="font-sans text-xs uppercase tracking-widest mb-3">
         Factor Loadings — {etfTicker} vs Portfolio
       </h2>
       <ResponsiveContainer width="100%" height={data.length * 42 + 30}>
@@ -54,7 +54,7 @@ export default function FactorBarChart({ rows, etfTicker }: Props) {
             type="number"
             domain={domain}
             tickFormatter={(v) => v.toFixed(1)}
-            tick={{ fontFamily: 'var(--font-plex-mono)', fontSize: 10 }}
+            tick={{ fontFamily: 'var(--font-dm-sans)', fontSize: 10 }}
             axisLine={{ stroke: '#000' }}
             tickLine={{ stroke: '#000' }}
           />
@@ -62,14 +62,14 @@ export default function FactorBarChart({ rows, etfTicker }: Props) {
             type="category"
             dataKey="factor"
             width={65}
-            tick={{ fontFamily: 'var(--font-plex-mono)', fontSize: 10 }}
+            tick={{ fontFamily: 'var(--font-dm-sans)', fontSize: 10 }}
             axisLine={false}
             tickLine={false}
           />
           <Tooltip content={<CustomTooltip />} cursor={{ fill: '#ffffff' }} />
           <Legend
             wrapperStyle={{
-              fontFamily: 'var(--font-plex-mono)',
+              fontFamily: 'var(--font-dm-sans)',
               fontSize: 10,
               textTransform: 'uppercase',
               letterSpacing: '0.08em',

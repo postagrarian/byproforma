@@ -23,16 +23,16 @@ function r2Color(etf: number | null, port: number | null) {
 export default function FactorTable({ rows, etfTicker, rmse, etfR2, portfolioR2 }: Props) {
   return (
     <div>
-      <h2 className="font-space-mono text-xs uppercase tracking-widest mb-2">
+      <h2 className="font-sans text-xs uppercase tracking-widest mb-2">
         Factor Loadings
       </h2>
-      <table className="w-full font-plex-mono text-xs border-collapse">
+      <table className="w-full font-sans text-xs border-collapse">
         <thead>
           <tr className="border-b border-black">
-            <th className="text-left py-1 pr-4 font-normal uppercase tracking-widest">Factor</th>
-            <th className="text-right py-1 px-3 font-normal uppercase tracking-widest">{etfTicker}</th>
-            <th className="text-right py-1 px-3 font-normal uppercase tracking-widest">Portfolio</th>
-            <th className="text-right py-1 pl-3 font-normal uppercase tracking-widest">Diff</th>
+            <th className="text-left py-1 pr-4 font-light uppercase tracking-widest">Factor</th>
+            <th className="text-right py-1 px-3 font-light uppercase tracking-widest">{etfTicker}</th>
+            <th className="text-right py-1 px-3 font-light uppercase tracking-widest">Portfolio</th>
+            <th className="text-right py-1 pl-3 font-light uppercase tracking-widest">Diff</th>
           </tr>
         </thead>
         <tbody>
@@ -64,7 +64,7 @@ export default function FactorTable({ rows, etfTicker, rmse, etfR2, portfolioR2 
           </tr>
         </tbody>
       </table>
-      <div className="font-plex-mono text-xs text-gray-500 mt-2 uppercase tracking-widest">
+      <div className="font-sans text-xs text-gray-500 mt-2 uppercase tracking-widest">
         Factor RMSE: {rmse.toFixed(5)}
       </div>
     </div>

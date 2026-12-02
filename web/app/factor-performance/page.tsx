@@ -61,17 +61,17 @@ export default async function FactorPerformancePage() {
   return (
     <LandingLayout>
       <div className="mb-8">
-        <h2 className="font-space-mono text-lg font-bold uppercase tracking-tight mb-1">
+        <h2 className="font-sans text-lg font-bold uppercase tracking-tight mb-1">
           Factor Performance
         </h2>
-        <p className="font-plex-mono text-xs text-gray-500 uppercase tracking-widest">
+        <p className="font-sans text-xs text-gray-500 uppercase tracking-widest">
           12-month rolling compounded returns · Fama-French Five Factors + Momentum
           {lastDate && <span className="ml-2 text-gray-400">· through {lastDate}</span>}
         </p>
       </div>
 
       {rows.length < 12 ? (
-        <p className="font-plex-mono text-xs text-gray-400 uppercase tracking-widest border border-gray-200 p-6">
+        <p className="font-sans text-xs text-gray-400 uppercase tracking-widest border border-gray-200 p-6">
           No factor data cached yet — run a replication portfolio to populate the cache.
         </p>
       ) : (
@@ -81,7 +81,7 @@ export default async function FactorPerformancePage() {
         </>
       )}
 
-      <p className="font-plex-mono text-[10px] text-gray-300 uppercase tracking-widest mt-8">
+      <p className="font-sans text-[10px] text-gray-300 uppercase tracking-widest mt-8">
         Source: Ken French Data Library · mba.tuck.dartmouth.edu · Bars = trailing 12-month compounded return
       </p>
     </LandingLayout>

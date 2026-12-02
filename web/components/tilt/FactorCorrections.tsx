@@ -50,25 +50,25 @@ function CandidateTable({
   return (
     <div>
       <div className="flex items-baseline gap-2 mb-2">
-        <span className={`font-space-mono text-xs font-bold uppercase tracking-widest ${isLong ? 'text-black' : 'text-red-700'}`}>
+        <span className={`font-sans text-xs font-bold uppercase tracking-widest ${isLong ? 'text-black' : 'text-red-700'}`}>
           {isLong ? '↑' : '↓'} {title}
         </span>
-        <span className="font-plex-mono text-[10px] text-gray-400 uppercase tracking-widest">
+        <span className="font-sans text-[10px] text-gray-400 uppercase tracking-widest">
           {isLong ? 'add to reduce over-tilt' : 'short to reduce over-tilt'}
         </span>
       </div>
 
-      <table className="w-full font-plex-mono text-xs border-collapse">
+      <table className="w-full font-sans text-xs border-collapse">
         <thead>
           <tr className="border-b border-black">
-            <th className="text-left py-1 pr-3 font-normal uppercase tracking-widest text-[10px]">Ticker</th>
-            <th className="text-left py-1 pr-3 font-normal uppercase tracking-widest text-[10px]">Company</th>
-            <th className="text-left py-1 pr-3 font-normal uppercase tracking-widest text-[10px]">Sector</th>
-            <th className="text-left py-1 pr-3 font-normal uppercase tracking-widest text-[10px]">
+            <th className="text-left py-1 pr-3 font-light uppercase tracking-widest text-[10px]">Ticker</th>
+            <th className="text-left py-1 pr-3 font-light uppercase tracking-widest text-[10px]">Company</th>
+            <th className="text-left py-1 pr-3 font-light uppercase tracking-widest text-[10px]">Sector</th>
+            <th className="text-left py-1 pr-3 font-light uppercase tracking-widest text-[10px]">
               Primary Factor
             </th>
             {FACTORS.map((f) => (
-              <th key={f} className="text-right py-1 px-1 font-normal uppercase tracking-widest text-[10px]">{f}</th>
+              <th key={f} className="text-right py-1 px-1 font-light uppercase tracking-widest text-[10px]">{f}</th>
             ))}
           </tr>
         </thead>
@@ -123,17 +123,17 @@ export default function FactorCorrections({ runId, foundTicker }: Props) {
   }, [runId])
 
   if (loading) return (
-    <p className="font-plex-mono text-xs text-gray-400 uppercase tracking-widest">
+    <p className="font-sans text-xs text-gray-400 uppercase tracking-widest">
       Scanning universe for correction candidates…
     </p>
   )
   if (error) return (
-    <p className="font-plex-mono text-xs text-red-700 uppercase tracking-widest">{error}</p>
+    <p className="font-sans text-xs text-red-700 uppercase tracking-widest">{error}</p>
   )
   if (!data) return null
 
   if (!data.long.length && !data.short.length) return (
-    <p className="font-plex-mono text-xs text-gray-400 uppercase tracking-widest">
+    <p className="font-sans text-xs text-gray-400 uppercase tracking-widest">
       {data.message ?? 'No candidates found in universe'}
     </p>
   )
@@ -147,7 +147,7 @@ export default function FactorCorrections({ runId, foundTicker }: Props) {
     <div className="space-y-6">
       {/* Deviation summary */}
       {devEntries.length > 0 && (
-        <div className="flex flex-wrap gap-x-6 gap-y-1 font-plex-mono text-xs">
+        <div className="flex flex-wrap gap-x-6 gap-y-1 font-sans text-xs">
           {devEntries.map(([f, v]) => (
             <span key={f}>
               <span className="text-gray-400 uppercase tracking-widest text-[10px]">{f} drift </span>

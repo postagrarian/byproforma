@@ -29,17 +29,17 @@ export default function ETFHeader({ ticker, overview, runDate }: Props) {
       {/* Name + ticker row */}
       <div className="flex items-baseline justify-between mb-1">
         <div className="flex items-baseline gap-4">
-          <span className="font-space-mono text-2xl font-bold uppercase tracking-tight">
+          <span className="font-sans text-2xl font-bold uppercase tracking-tight">
             {ticker}
           </span>
           {overview?.name && (
-            <span className="font-plex-mono text-sm text-gray-600">
+            <span className="font-sans text-sm text-gray-600">
               {overview.name}
             </span>
           )}
         </div>
         {runDate && (
-          <span className="font-plex-mono text-xs text-gray-400 uppercase tracking-widest">
+          <span className="font-sans text-xs text-gray-400 uppercase tracking-widest">
             Run: {new Date(runDate).toLocaleDateString()}
           </span>
         )}
@@ -47,13 +47,13 @@ export default function ETFHeader({ ticker, overview, runDate }: Props) {
 
       {/* Description */}
       {overview?.description && (
-        <p className="font-plex-mono text-xs text-gray-500 mb-4 leading-relaxed max-w-3xl">
+        <p className="font-sans text-xs text-gray-500 mb-4 leading-relaxed max-w-3xl">
           {overview.description}
         </p>
       )}
 
       {/* Stats bar */}
-      <div className="flex flex-wrap gap-x-8 gap-y-2 font-plex-mono text-xs uppercase tracking-widest">
+      <div className="flex flex-wrap gap-x-8 gap-y-2 font-sans text-xs uppercase tracking-widest">
         <div>
           <span className="text-gray-400">Expense Ratio</span>
           <span className="ml-2 font-bold">

@@ -16,7 +16,7 @@ export default function Header() {
           />
           <LogoutButton />
         </div>
-        <span className="font-plex-mono text-[11px] text-gray-500 tracking-widest uppercase">
+        <span className="font-sans text-[11px] text-gray-500 tracking-widest uppercase">
           Smart Beta Portfolio Builder
         </span>
       </div>

@@ -17,12 +17,12 @@ function shortDate(d: string) {
     .toLocaleDateString('en-US', { month: 'short', year: '2-digit' })
 }
 
-const AXIS = { fontFamily: 'var(--font-plex-mono)', fontSize: 9, fill: '#9ca3af' }
+const AXIS = { fontFamily: 'var(--font-dm-sans)', fontSize: 9, fill: '#9ca3af' }
 
 function Tip({ active, payload, label, fmt }: any) {
   if (!active || !payload?.length) return null
   return (
-    <div className="bg-white border border-black px-2 py-1 font-plex-mono text-[10px] uppercase tracking-widest">
+    <div className="bg-white border border-black px-2 py-1 font-sans text-[10px] uppercase tracking-widest">
       <div className="text-gray-400 mb-0.5">{shortDate(label)}</div>
       {payload.filter((p: any) => p.value != null).map((p: any) => (
         <div key={p.dataKey} style={{ color: p.color ?? '#000' }}>
@@ -37,8 +37,8 @@ function Panel({ title, desc, children }: { title: string; desc: string; childre
   return (
     <div className="border border-gray-200">
       <div className="flex items-baseline gap-2 px-3 pt-3 pb-2 border-b border-gray-100 bg-white">
-        <span className="font-space-mono text-sm font-normal uppercase tracking-tight">{title}</span>
-        <span className="font-plex-mono text-[10px] text-gray-400 uppercase tracking-widest">{desc}</span>
+        <span className="font-sans text-sm font-light uppercase tracking-tight">{title}</span>
+        <span className="font-sans text-[10px] text-gray-400 uppercase tracking-widest">{desc}</span>
       </div>
       <div className="py-1">{children}</div>
     </div>
@@ -137,7 +137,7 @@ export function HYSpreadChart({ data }: { data: { date: string; value: number }[
             tickFormatter={(v) => `${v.toFixed(1)}%`}
             tick={AXIS} axisLine={false} tickLine={false} width={40} />
           <Tooltip content={<Tip fmt={(v: number) => `${v.toFixed(2)}%`} />} cursor={{ stroke: '#e5e7eb' }} />
-          <ReferenceLine y={4} stroke="#9ca3af" strokeDasharray="3 3" strokeWidth={0.75} label={{ value: '4%', position: 'right', fontSize: 8, fill: '#9ca3af', fontFamily: 'var(--font-plex-mono)' }} />
+          <ReferenceLine y={4} stroke="#9ca3af" strokeDasharray="3 3" strokeWidth={0.75} label={{ value: '4%', position: 'right', fontSize: 8, fill: '#9ca3af', fontFamily: 'var(--font-dm-sans)' }} />
           <Area dataKey="value" name="HY OAS" stroke="#b91c1c" strokeWidth={1.2}
             fill="#b91c1c" fillOpacity={0.07} dot={false} />
         </AreaChart>

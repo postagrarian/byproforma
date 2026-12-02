@@ -31,7 +31,7 @@ export default function HomeBPage() {
         <div className="flex flex-col justify-center flex-1 px-10">
 
           <div className="mb-8">
-            <h1 className="font-aileron text-[1.375rem] font-bold leading-none tracking-tight whitespace-nowrap">
+            <h1 className="font-sans text-[1.375rem] font-bold leading-none tracking-tight whitespace-nowrap">
               Factor-Driven Portfolio Optimization
             </h1>
           </div>
@@ -39,10 +39,10 @@ export default function HomeBPage() {
           <div className="w-full border-t border-black/20" />
 
           <div className="mt-7">
-            <p className="font-aileron text-[0.75rem] uppercase tracking-[0.18em] text-gray-400">
+            <p className="font-sans text-[0.75rem] uppercase tracking-[0.18em] text-gray-400">
               Investing in light of market realities.
             </p>
-            <p className="font-aileron text-[0.75rem] uppercase tracking-[0.18em] text-gray-400 mt-1">
+            <p className="font-sans text-[0.75rem] uppercase tracking-[0.18em] text-gray-400 mt-1">
               2026
             </p>
           </div>

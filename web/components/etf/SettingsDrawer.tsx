@@ -119,13 +119,13 @@ export default function SettingsDrawer({
     <>
       <button
         onClick={() => setOpen(!open)}
-        className="font-plex-mono text-xs border border-black px-3 py-1 hover:bg-black hover:text-white uppercase tracking-widest"
+        className="font-sans text-xs border border-black px-3 py-1 hover:bg-black hover:text-white uppercase tracking-widest"
       >
         Configure
       </button>
 
       {open && (
-        <div className="border border-black mt-4 p-4 bg-white font-plex-mono text-sm">
+        <div className="border border-black mt-4 p-4 bg-white font-sans text-sm">
 
           {/* Ticker */}
           <div className="flex items-center gap-4 mb-3">
@@ -135,7 +135,7 @@ export default function SettingsDrawer({
               value={ticker}
               onChange={(e) => { setTicker(e.target.value.toUpperCase()); setSaveErr('') }}
               placeholder="e.g. IJH"
-              className="border border-black px-2 py-1 w-28 font-plex-mono text-sm uppercase tracking-widest"
+              className="border border-black px-2 py-1 w-28 font-sans text-sm uppercase tracking-widest"
             />
             <button
               onClick={handleSave}

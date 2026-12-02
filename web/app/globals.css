@@ -1,10 +1,7 @@
-@import url('https://fonts.cdnfonts.com/css/aileron');
 @import "tailwindcss";
 
 @theme inline {
-  --font-space-mono: var(--font-space-mono);
-  --font-plex-mono:  var(--font-plex-mono);
-  --font-aileron:    'Aileron', sans-serif;
+  --font-sans: var(--font-dm-sans), "DM Sans", ui-sans-serif, system-ui, sans-serif;
   --color-background: #ffffff;
   --color-foreground: #000000;
 }
@@ -16,7 +13,8 @@
 body {
   background: #ffffff;
   color: #000;
-  font-family: var(--font-plex-mono), "IBM Plex Mono", ui-monospace, monospace;
+  font-family: var(--font-sans);
+  font-weight: 300;
   font-size: 14px;
   line-height: 1.6;
   text-rendering: optimizelegibility;
@@ -33,7 +31,7 @@ body {
 
 /* Headings — same density as body, distinguished by weight not size */
 h1, h2, h3, h4, h5, h6 {
-  font-family: var(--font-space-mono), "Space Mono", monospace;
+  font-family: var(--font-sans);
   font-weight: 700;
   line-height: 1.25;
   margin-top: 0;
@@ -41,7 +39,7 @@ h1, h2, h3, h4, h5, h6 {
 }
 h1 { font-size: 1rem; margin-bottom: 1.5rem; }
 h2 { font-size: 1rem; margin-bottom: 0.875rem; }
-h3 { font-size: 0.875rem; font-weight: 400; text-decoration: underline; }
+h3 { font-size: 0.875rem; font-weight: 300; text-decoration: underline; }
 
 /* Body text */
 p { margin: 0 0 1rem; line-height: 1.6; }
