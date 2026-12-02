@@ -7,7 +7,9 @@ from __future__ import annotations
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from services.performance import resolve_trade_dates, portfolio_id_for_date, rechain_cumulative
+from services.performance import (
+    resolve_trade_dates, portfolio_id_for_date, rechain_cumulative, session_cutoff_date,
+)
 
 # Thanksgiving week 2026: no session on Thu 11-26, weekend 11-28/29.
 SESSIONS = ["2026-11-23", "2026-11-24", "2026-11-25", "2026-11-27", "2026-11-30"]
@@ -82,8 +84,16 @@ def test_cumulative_chains_across_portfolio_resets():
         {"date": "d3", "portfolio_return": 0.0,   "cumulative_return": 98.0},    # holiday row
         {"date": "d4", "portfolio_return": None,  "cumulative_return": None},
     ]
-    assert rechain_cumulative(100.0, rows) == [("d2", 98.98), ("d3", 98.98), ("d4", 98.98)]
-    assert rechain_cumulative(100.0, []) == []
+    assert rechain_cumulative(rows) == [("d2", 98.98), ("d3", 98.98), ("d4", 98.98)]
+    assert rechain_cumulative([]) == []
+
+
+def test_session_in_progress_is_not_complete():
+    from datetime import datetime
+    assert session_cutoff_date(datetime(2026, 12, 2, 12, 12)) == "2026-12-01"   # midday run
+    assert session_cutoff_date(datetime(2026, 12, 2, 16, 59)) == "2026-12-01"
+    assert session_cutoff_date(datetime(2026, 12, 2, 17, 0))  == "2026-12-02"   # on-time cron
+    assert session_cutoff_date(datetime(2026, 12, 1, 5, 21))  == "2026-11-30"   # late overnight run
 
 
 if __name__ == "__main__":

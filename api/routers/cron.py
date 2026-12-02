@@ -70,8 +70,8 @@ async def daily_performance(
     trade_date: optional YYYY-MM-DD override for backfilling past days.
     When provided, the live_since same-day guard is skipped so inception
     day can be replayed. A date inside the recorded history is computed with
-    the portfolio that was live then, and the cumulative index of every later
-    row is re-chained (their daily returns are left as recorded).
+    the portfolio that was live then. After every run the cumulative index is
+    re-derived as the running product of all recorded daily returns.
     """
     secret = os.getenv("CRON_SECRET", "")
     if authorization != f"Bearer {secret}":
@@ -153,9 +153,9 @@ async def daily_performance(
             run_id   = portfolio_id_for_date(trade_date, prev_row, next_row, live_since_et(next_run))
             live_run = next_run if run_id == next_run.get("id") else run_by_id(run_id)
     else:
-        from services.performance import fetch_trading_dates, resolve_trade_dates
+        from services.performance import fetch_trading_dates, resolve_trade_dates, session_cutoff_date
 
-        sessions = fetch_trading_dates(datetime.now(ET).strftime("%Y-%m-%d"))
+        sessions = fetch_trading_dates(session_cutoff_date(datetime.now(ET)))
         if not sessions:
             raise HTTPException(status_code=502, detail="Could not load trading sessions from FMP")
 
@@ -178,15 +178,16 @@ async def daily_performance(
         payload = compute_daily_performance(live_run, trade_date=d)
         sb.table("portfolio_performance").upsert(payload, on_conflict="date").execute()
 
-    # Keep the cumulative index chained through any rows after the last date written.
+    # The cumulative index is the running product of every recorded daily
+    # return since inception. Re-derive it over the whole history so a backfill
+    # or re-run can never leave it out of step with the returns.
     from services.performance import rechain_cumulative
-    later = (sb.table("portfolio_performance")
-               .select("date, portfolio_return, cumulative_return")
-               .gt("date", dates[-1])
-               .order("date")
-               .limit(5000)
-               .execute())
-    rechained = rechain_cumulative(payload["cumulative_return"], later.data or [])
+    history = (sb.table("portfolio_performance")
+                 .select("date, portfolio_return, cumulative_return")
+                 .order("date")
+                 .limit(5000)
+                 .execute())
+    rechained = rechain_cumulative(history.data or [])
     for d, cum in rechained:
         sb.table("portfolio_performance").update({"cumulative_return": cum}).eq("date", d).execute()
 
@@ -194,9 +195,8 @@ async def daily_performance(
         "message":          f"Performance recorded for {', '.join(dates)}",
         "portfolio":        payload["live_portfolio_name"],
         "portfolio_return": payload["portfolio_return"],
-        "cumulative":       payload["cumulative_return"],
+        "cumulative":       dict(rechained).get(payload["date"], payload["cumulative_return"]),
         "rechained":        len(rechained),
-        "latest_cumulative": rechained[-1][1] if rechained else payload["cumulative_return"],
         "updated":          True,
     }
 

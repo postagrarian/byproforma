@@ -80,6 +80,18 @@ def fetch_trading_dates(through: str, lookback_days: int = 14) -> list[str]:
         return []
 
 
+def session_cutoff_date(now_et) -> str:
+    """Latest calendar date whose session can be treated as complete.
+
+    FMP publishes an intraday bar for the session in progress, so today only
+    counts once the close has settled (5 PM ET); before that, stop at yesterday.
+    """
+    d = now_et.date()
+    if (now_et.hour, now_et.minute) < (17, 0):
+        d -= timedelta(days=1)
+    return d.strftime("%Y-%m-%d")
+
+
 def resolve_trade_dates(
     sessions: list[str],
     last_recorded: str | None = None,
@@ -134,9 +146,10 @@ def portfolio_id_for_date(
     return next_row["live_portfolio_id"]
 
 
-def rechain_cumulative(start: float, rows: list[dict]) -> list[tuple[str, float]]:
+def rechain_cumulative(rows: list[dict], start: float = 100.0) -> list[tuple[str, float]]:
     """Recompute cumulative_return for `rows` (date-ascending) chained from `start`.
 
+    The daily returns are the record; the index is just their running product.
     Returns (date, cumulative) only for rows whose stored value differs.
     """
     changed = []
