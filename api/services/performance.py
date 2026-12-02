@@ -6,6 +6,8 @@ plus two benchmarks (VOO and the Foundational ETF), computes daily
 % returns, identifies top 3 gainers and losers, and calculates the
 cumulative return indexed to 100 from the inception date.
 """
+from __future__ import annotations
+
 import os
 import requests
 from collections import defaultdict
@@ -55,6 +57,57 @@ def _fmp_daily_return(ticker: str, today: str, yesterday: str) -> tuple[str, flo
     except Exception as exc:
         print(f"[performance] Price fetch failed for {ticker}: {exc}")
     return ticker, None
+
+
+def fetch_trading_dates(through: str, lookback_days: int = 14) -> list[str]:
+    """Completed trading sessions up to `through` (ascending YYYY-MM-DD).
+
+    Derived from VOO's EOD bars, so weekends, market holidays and a session
+    whose close FMP hasn't published yet are all excluded.
+    """
+    key     = os.environ.get("FMP_API_KEY", "")
+    from_dt = (date.fromisoformat(through) - timedelta(days=lookback_days)).strftime("%Y-%m-%d")
+    try:
+        resp = requests.get(
+            f"{FMP_URL}/historical-price-eod/dividend-adjusted",
+            params={"symbol": "VOO", "from": from_dt, "to": through, "apikey": key},
+            timeout=12,
+        )
+        data = resp.json()
+        return sorted({d["date"] for d in data if d.get("adjClose") and d["date"] <= through})
+    except Exception as exc:
+        print(f"[performance] Trading-date fetch failed: {exc}")
+        return []
+
+
+def resolve_trade_dates(
+    sessions: list[str],
+    last_recorded: str | None = None,
+    live_since: str | None = None,
+) -> list[str]:
+    """Which sessions the daily cron should record, oldest first.
+
+    The cron fires hours late (GitHub's scheduler often runs it after midnight
+    ET), so the wall-clock date is not the trade date. Instead: record every
+    completed session after the last recorded row for this portfolio, and never
+    on or before the day the portfolio went live. If nothing is missing, the
+    latest session is re-recorded so a re-run can refresh it.
+
+    sessions:      completed trading sessions, ascending.
+    last_recorded: date of the newest row for the current live portfolio.
+    live_since:    ET date the portfolio was designated live.
+    """
+    if not sessions:
+        return []
+    floors = [d for d in (last_recorded, live_since) if d]
+    if not floors:
+        return sessions[-1:]
+    floor   = max(floors)
+    pending = [d for d in sessions if d > floor]
+    latest  = sessions[-1]
+    if not pending and latest == last_recorded and (not live_since or latest > live_since):
+        pending = [latest]
+    return pending
 
 
 def _fmp_sector(ticker: str) -> tuple[str, str | None]:
@@ -199,9 +252,12 @@ def compute_daily_performance(
         sector_map = stored_sectors
 
     # ── Load previous state ───────────────────────────────────────────────────
+    # Strictly before `today`: re-running a date (or backfilling an older one)
+    # must chain from the prior session, not from itself or a later row.
     sb = get_client()
     prev = (sb.table("portfolio_performance")
               .select("cumulative_return, drifted_weights, live_portfolio_id")
+              .lt("date", today)
               .order("date", desc=True)
               .limit(1)
               .execute())
