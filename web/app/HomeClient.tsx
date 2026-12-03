@@ -14,7 +14,7 @@ export default function HomeClient() {
     const correct = process.env.NEXT_PUBLIC_APP_PASSWORD ?? ''
     if (password === correct && correct !== '') {
       localStorage.setItem(AUTH_KEY, '1')
-      router.push('/engine')
+      router.push('/notes')
     } else {
       setError('Incorrect password.')
       setPassword('')

@@ -1,4 +1,5 @@
 import Image         from 'next/image'
+import LandingNav    from './LandingNav'
 import LogoutButton  from './LogoutButton'
 
 export default function Header() {
@@ -16,9 +17,7 @@ export default function Header() {
           />
           <LogoutButton />
         </div>
-        <span className="font-sans text-[11px] text-gray-500 tracking-widest uppercase">
-          Smart Beta Portfolio Builder
-        </span>
+        <LandingNav />
       </div>
     </header>
   )
