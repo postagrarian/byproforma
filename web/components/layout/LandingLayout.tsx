@@ -11,8 +11,8 @@ export default function LandingLayout({ children }: { children: React.ReactNode 
             <Image
               src="/logo.png"
               alt="Proforma"
-              height={32}
-              width={136}
+              height={40}
+              width={194}
               priority
               className="object-contain object-left"
             />

@@ -9,8 +9,8 @@ export default function Header() {
           <Image
             src="/logo.png"
             alt="Proforma — Factor Replication Engine"
-            height={32}
-            width={136}
+            height={40}
+            width={194}
             className="object-contain object-left"
             priority
           />
