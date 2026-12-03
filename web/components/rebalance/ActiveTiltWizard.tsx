@@ -135,9 +135,9 @@ export default function ActiveTiltWizard({ tilt, onClose, onCommitted }: Props) 
       <div className="bg-white w-full max-w-3xl max-h-[90vh] overflow-y-auto border border-black">
 
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#7a0000] px-6 py-4 sticky top-0 bg-white z-10">
+        <div className="flex items-center justify-between border-b border-accent px-6 py-4 sticky top-0 bg-white z-10">
           <div>
-            <span className="font-sans text-lg font-bold uppercase tracking-tight text-[#7a0000]">
+            <span className="font-sans text-lg font-bold uppercase tracking-tight text-accent">
               Rebalance
             </span>
             <span className="ml-3 font-sans text-xs text-gray-400 uppercase tracking-widest">
@@ -175,7 +175,7 @@ export default function ActiveTiltWizard({ tilt, onClose, onCommitted }: Props) 
                           <span className="uppercase tracking-widest">{fd.label}</span>
                           <div className="flex gap-4 text-gray-500">
                             <span>Current: {current.toFixed(3)}</span>
-                            <span className={changed ? 'text-[#7a0000] font-bold' : 'text-black font-bold'}>
+                            <span className={changed ? 'text-accent font-bold' : 'text-black font-bold'}>
                               Target: {val.toFixed(3)}
                             </span>
                           </div>
@@ -189,7 +189,7 @@ export default function ActiveTiltWizard({ tilt, onClose, onCommitted }: Props) 
                           onChange={(e) =>
                             setTargets((prev) => ({ ...prev, [fd.factor]: parseFloat(e.target.value) }))
                           }
-                          className="w-full accent-[#7a0000]"
+                          className="w-full accent-accent"
                         />
                         <div className="flex justify-between font-sans text-[10px] text-gray-400 mt-0.5">
                           <span>{fd.min}</span>
@@ -220,7 +220,7 @@ export default function ActiveTiltWizard({ tilt, onClose, onCommitted }: Props) 
                     step={5}
                     value={alpha}
                     onChange={(e) => setAlpha(parseInt(e.target.value))}
-                    className="flex-1 accent-[#7a0000]"
+                    className="flex-1 accent-accent"
                   />
                   <span className="font-sans text-[10px] text-gray-500 w-20 text-right uppercase tracking-widest">
                     Aggressive
@@ -230,7 +230,7 @@ export default function ActiveTiltWizard({ tilt, onClose, onCommitted }: Props) 
               </div>
 
               {error && (
-                <p className="font-sans text-xs text-red-700 uppercase tracking-widest">{error}</p>
+                <p className="font-sans text-xs text-brand-orange uppercase tracking-widest">{error}</p>
               )}
 
               <div className="flex gap-3">
@@ -282,9 +282,9 @@ export default function ActiveTiltWizard({ tilt, onClose, onCommitted }: Props) 
                         <tr key={factor} className="border-b border-gray-100">
                           <td className="py-1 px-2 uppercase tracking-widest text-[10px]">{label}</td>
                           <td className="text-right py-1 px-2 text-gray-500">{before.toFixed(3)}</td>
-                          <td className="text-right py-1 px-2 text-[#7a0000]">{tgt.toFixed(3)}</td>
+                          <td className="text-right py-1 px-2 text-accent">{tgt.toFixed(3)}</td>
                           <td className="text-right py-1 px-2 font-bold">{after.toFixed(3)}</td>
-                          <td className={`text-right py-1 px-2 ${Math.abs(gap) < 0.02 ? 'text-green-700' : 'text-gray-600'}`}>
+                          <td className={`text-right py-1 px-2 ${Math.abs(gap) < 0.02 ? 'chip-gain' : 'text-gray-600'}`}>
                             {gap >= 0 ? '+' : ''}{gap.toFixed(3)}
                           </td>
                         </tr>
@@ -324,28 +324,28 @@ export default function ActiveTiltWizard({ tilt, onClose, onCommitted }: Props) 
                           key={t.ticker}
                           className={[
                             'border-b border-gray-100',
-                            t.is_supplement ? 'bg-blue-50/50' : '',
+                            t.is_supplement ? 'bg-brand-blue/10' : '',
                           ].join(' ')}
                         >
                           <td className="py-1 px-2 font-bold">
                             {t.ticker}
                             {t.is_supplement && (
-                              <span className="ml-1.5 text-[9px] text-blue-600 uppercase tracking-wider">
+                              <span className="ml-1.5 text-[9px] text-brand-slate uppercase tracking-wider">
                                 New
                               </span>
                             )}
                           </td>
                           <td className={`text-right py-1 px-2 uppercase tracking-widest text-[10px] font-bold ${
-                            t.action === 'buy'  ? 'text-green-700' :
-                            t.action === 'sell' ? 'text-red-700'   : 'text-gray-400'
+                            t.action === 'buy'  ? 'chip-gain' :
+                            t.action === 'sell' ? 'text-brand-orange'   : 'text-gray-400'
                           }`}>
                             {t.action}
                           </td>
                           <td className="text-right py-1 px-2 text-gray-500">{pct(t.current_weight)}</td>
                           <td className="text-right py-1 px-2 font-bold">{pct(t.proposed_weight)}</td>
                           <td className={`text-right py-1 px-2 ${
-                            t.delta > 0.0005 ? 'text-green-700' :
-                            t.delta < -0.0005 ? 'text-red-700'  : 'text-gray-400'
+                            t.delta > 0.0005 ? 'chip-gain' :
+                            t.delta < -0.0005 ? 'text-brand-orange'  : 'text-gray-400'
                           }`}>
                             {fmtDelta(t.delta)}
                           </td>
@@ -379,7 +379,7 @@ export default function ActiveTiltWizard({ tilt, onClose, onCommitted }: Props) 
                   </label>
                 </div>
                 {commitMsg && (
-                  <p className="font-sans text-xs text-red-700 uppercase tracking-widest">{commitMsg}</p>
+                  <p className="font-sans text-xs text-brand-orange uppercase tracking-widest">{commitMsg}</p>
                 )}
                 <div className="flex gap-3">
                   <button

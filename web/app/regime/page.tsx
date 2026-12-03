@@ -8,10 +8,10 @@ import { buildRegimePayload } from '@/lib/regime'
 const REGIME_META: Record<string, {
   label: string; growth: string; inflation: string; color: string; desc: string
 }> = {
-  goldilocks:  { label: 'Goldilocks',   growth: 'Rising',  inflation: 'Falling', color: '#1a1a1a', desc: 'Broad equity leadership. Momentum, Size, Growth outperform.' },
-  heating_up:  { label: 'Heating Up',   growth: 'Rising',  inflation: 'Rising',  color: '#92400e', desc: 'Late-cycle expansion. Value, Dividend, Size hold the edge.' },
-  stagflation: { label: 'Stagflation',  growth: 'Falling', inflation: 'Rising',  color: '#b91c1c', desc: 'Most challenging regime. Quality (RMW) and low-vol are the primary refuge.' },
-  recession:   { label: 'Contraction',  growth: 'Falling', inflation: 'Falling', color: '#374151', desc: 'Risk-off. Quality and defensive factors outperform; avoid cyclicals and Momentum.' },
+  goldilocks:  { label: 'Goldilocks',   growth: 'Rising',  inflation: 'Falling', color: '#1FB3FF', desc: 'Broad equity leadership. Momentum, Size, Growth outperform.' },
+  heating_up:  { label: 'Heating Up',   growth: 'Rising',  inflation: 'Rising',  color: '#FF751F', desc: 'Late-cycle expansion. Value, Dividend, Size hold the edge.' },
+  stagflation: { label: 'Stagflation',  growth: 'Falling', inflation: 'Rising',  color: '#80624F', desc: 'Most challenging regime. Quality (RMW) and low-vol are the primary refuge.' },
+  recession:   { label: 'Contraction',  growth: 'Falling', inflation: 'Falling', color: '#4F6F80', desc: 'Risk-off. Quality and defensive factors outperform; avoid cyclicals and Momentum.' },
 }
 
 const FACTOR_GUIDANCE: Record<string, Record<string, string>> = {
@@ -84,7 +84,7 @@ export default async function RegimeMonitorPage() {
                 <div key={f} className="text-center">
                   <div className="font-sans text-[10px] text-gray-400 uppercase tracking-widest">{f}</div>
                   <div className={`font-sans text-base font-bold ${
-                    sig.includes('↑') ? 'text-black' : sig.includes('↓') ? 'text-red-700' : 'text-gray-300'
+                    sig.includes('↑') ? 'text-black' : sig.includes('↓') ? 'text-brand-orange' : 'text-gray-300'
                   }`}>{sig || '—'}</div>
                 </div>
               ))}
@@ -129,7 +129,7 @@ export default async function RegimeMonitorPage() {
                 <td className="py-1.5 pr-4" style={{ color: m.color }}>{m.label}</td>
                 {Object.values(FACTOR_GUIDANCE[key]).map((sig, i) => (
                   <td key={i} className={`text-center py-1.5 px-2 ${
-                    sig.includes('↑') ? 'text-black' : sig.includes('↓') ? 'text-red-700' : 'text-gray-300'
+                    sig.includes('↑') ? 'text-black' : sig.includes('↓') ? 'text-brand-orange' : 'text-gray-300'
                   }`}>{sig || '—'}</td>
                 ))}
               </tr>

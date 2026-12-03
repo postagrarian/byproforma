@@ -3,6 +3,7 @@ import {
   LineChart, Line, XAxis, YAxis, ReferenceLine,
   ResponsiveContainer, Tooltip, Legend,
 } from 'recharts'
+import { PALETTE } from '@/lib/palette'
 
 export interface FactorSeries {
   key:   string
@@ -18,11 +19,11 @@ function fmt(v: number) {
 
 const COLORS: Record<string, string> = {
   mkt_rf: '#1a1a1a',
-  smb:    '#2563eb',
-  hml:    '#16a34a',
-  rmw:    '#9333ea',
-  cma:    '#d97706',
-  mom:    '#dc2626',
+  smb:    PALETTE.blue,
+  hml:    PALETTE.mint,
+  rmw:    PALETTE.brown,
+  cma:    PALETTE.slate,
+  mom:    PALETTE.orange,
 }
 
 function CustomTooltip({ active, payload, label }: any) {
@@ -34,7 +35,7 @@ function CustomTooltip({ active, payload, label }: any) {
         <div key={p.dataKey} className="flex items-center gap-2">
           <span className="w-2 h-2 inline-block" style={{ background: p.color }} />
           <span className="text-gray-500 w-12">{p.dataKey.toUpperCase().replace('_', '-')}</span>
-          <span className={p.value >= 0 ? 'text-black font-bold' : 'text-red-700 font-bold'}>
+          <span className={p.value >= 0 ? 'text-black font-bold' : 'text-brand-orange font-bold'}>
             {fmt(p.value)}
           </span>
         </div>

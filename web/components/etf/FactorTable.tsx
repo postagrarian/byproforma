@@ -11,13 +11,13 @@ interface Props {
 function fmt4(n: number) { return n.toFixed(4) }
 function diffColor(d: number) {
   if (Math.abs(d) < 0.05) return 'text-black'
-  return d > 0 ? 'text-green-700' : 'text-red-700'
+  return d > 0 ? 'chip-gain' : 'text-brand-orange'
 }
 function r2Color(etf: number | null, port: number | null) {
   if (etf == null || port == null) return 'text-gray-400'
   const diff = port - etf
   if (Math.abs(diff) < 0.02) return 'text-black'
-  return diff > 0 ? 'text-green-700' : 'text-red-700'
+  return diff > 0 ? 'chip-gain' : 'text-brand-orange'
 }
 
 export default function FactorTable({ rows, etfTicker, rmse, etfR2, portfolioR2 }: Props) {

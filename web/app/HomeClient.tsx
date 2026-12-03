@@ -47,7 +47,7 @@ export default function HomeClient({ methodology }: { methodology: string }) {
             </button>
           </form>
           {error && (
-            <p className="font-sans text-xs text-red-700 uppercase tracking-widest mt-3">
+            <p className="font-sans text-xs text-brand-orange uppercase tracking-widest mt-3">
               {error}
             </p>
           )}

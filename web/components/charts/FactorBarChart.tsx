@@ -4,6 +4,7 @@ import {
   ReferenceLine, Tooltip, Legend, Cell,
 } from 'recharts'
 import { FactorLoading } from '@/types'
+import { PALETTE } from '@/lib/palette'
 
 interface Props {
   rows:      FactorLoading[]
@@ -76,8 +77,8 @@ export default function FactorBarChart({ rows, etfTicker }: Props) {
             }}
           />
           <ReferenceLine x={0} stroke="#000" strokeWidth={1} />
-          <Bar dataKey="etf"       name={etfTicker}   fill="#333"    radius={0} barSize={8} />
-          <Bar dataKey="portfolio" name="Portfolio"    fill="#b91c1c" radius={0} barSize={8} />
+          <Bar dataKey="etf"       name={etfTicker}   fill={PALETTE.slate} radius={0} barSize={8} />
+          <Bar dataKey="portfolio" name="Portfolio"    fill={PALETTE.orange} radius={0} barSize={8} />
         </BarChart>
       </ResponsiveContainer>
     </div>

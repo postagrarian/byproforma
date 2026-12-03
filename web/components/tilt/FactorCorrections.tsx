@@ -50,7 +50,7 @@ function CandidateTable({
   return (
     <div>
       <div className="flex items-baseline gap-2 mb-2">
-        <span className={`font-sans text-xs font-bold uppercase tracking-widest ${isLong ? 'text-black' : 'text-red-700'}`}>
+        <span className={`font-sans text-xs font-bold uppercase tracking-widest ${isLong ? 'text-black' : 'text-brand-orange'}`}>
           {isLong ? '↑' : '↓'} {title}
         </span>
         <span className="font-sans text-[10px] text-gray-400 uppercase tracking-widest">
@@ -87,7 +87,7 @@ function CandidateTable({
                 <td className="py-1.5 pr-3 text-gray-600 text-[10px] max-w-[140px] truncate">{c.name || '—'}</td>
                 <td className="py-1.5 pr-3 text-gray-500 text-[10px]">{c.sector}</td>
                 <td className="py-1.5 pr-3">
-                  <span className={`uppercase tracking-widest text-[10px] ${isLong ? 'text-black' : 'text-red-700'}`}>
+                  <span className={`uppercase tracking-widest text-[10px] ${isLong ? 'text-black' : 'text-brand-orange'}`}>
                     {primary}
                   </span>
                 </td>
@@ -95,7 +95,7 @@ function CandidateTable({
                   const dev   = deviation[FACTORS[i]] ?? 0
                   const helps = isLong ? (dev > 0 ? b < 0 : b > 0) : (dev > 0 ? b > 0 : b < 0)
                   return (
-                    <td key={i} className={`text-right py-1.5 px-1 tabular-nums ${helps ? (isLong ? 'text-black font-bold' : 'text-red-700 font-bold') : 'text-gray-400'}`}>
+                    <td key={i} className={`text-right py-1.5 px-1 tabular-nums ${helps ? (isLong ? 'text-black font-bold' : 'text-brand-orange font-bold') : 'text-gray-400'}`}>
                       {sign(b)}{f4(b)}
                     </td>
                   )
@@ -128,7 +128,7 @@ export default function FactorCorrections({ runId, foundTicker }: Props) {
     </p>
   )
   if (error) return (
-    <p className="font-sans text-xs text-red-700 uppercase tracking-widest">{error}</p>
+    <p className="font-sans text-xs text-brand-orange uppercase tracking-widest">{error}</p>
   )
   if (!data) return null
 
@@ -151,7 +151,7 @@ export default function FactorCorrections({ runId, foundTicker }: Props) {
           {devEntries.map(([f, v]) => (
             <span key={f}>
               <span className="text-gray-400 uppercase tracking-widest text-[10px]">{f} drift </span>
-              <span className={v > 0 ? 'text-black font-bold' : 'text-red-700 font-bold'}>
+              <span className={v > 0 ? 'text-black font-bold' : 'text-brand-orange font-bold'}>
                 {sign(v)}{(v * 100).toFixed(1)}%
               </span>
             </span>

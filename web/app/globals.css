@@ -4,6 +4,14 @@
   --font-sans: var(--font-dm-sans), "DM Sans", ui-sans-serif, system-ui, sans-serif;
   --color-background: #ffffff;
   --color-foreground: #000000;
+
+  /* Brand palette — mirrored in lib/palette.ts for charts */
+  --color-brand-orange: #FF751F;
+  --color-brand-blue:   #1FB3FF;
+  --color-brand-mint:   #1FFFB9;
+  --color-brand-brown:  #80624F;
+  --color-brand-slate:  #4F6F80;
+  --color-accent:       #FF751F;
 }
 
 * {
@@ -46,7 +54,7 @@ p { margin: 0 0 1rem; line-height: 1.6; }
 p:last-child { margin-bottom: 0; }
 
 /* Links — underline by default, like usgraphics.com */
-a { text-decoration: underline; text-underline-offset: 2px; }
+a { text-decoration: underline; text-decoration-color: #FF751F; text-underline-offset: 2px; }
 a:hover { text-decoration: none; }
 
 /* Blockquote — left rule */
@@ -61,6 +69,12 @@ hr {
   border: none;
   border-top: 1px dashed #000;
   margin: 0.5rem 0 1.25rem;
+}
+
+/* Gains — mint is too pale for text, so it is a background chip with dark text */
+.chip-gain {
+  background-color: #1FFFB9;
+  color: #000;
 }
 
 /* Tables — compact, bordered */

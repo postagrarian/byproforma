@@ -178,9 +178,9 @@ export default function TiltTab({ configs, results, onTiltSaved }: Props) {
   return (
     <div className="p-6">
       {/* Header */}
-      <div className="border-b border-[#7a0000] pb-4 mb-6">
+      <div className="border-b border-accent pb-4 mb-6">
         <div className="flex items-baseline gap-3 mb-1">
-          <span className="font-sans text-2xl font-bold uppercase tracking-tight text-[#7a0000]">
+          <span className="font-sans text-2xl font-bold uppercase tracking-tight text-accent">
             Active Tilt Portfolio
           </span>
           <span className="font-sans text-xs text-gray-400 uppercase tracking-widest">
@@ -276,13 +276,13 @@ export default function TiltTab({ configs, results, onTiltSaved }: Props) {
             <button
               onClick={handleRegimeLoad}
               disabled={regimeLoading || !!isRunning}
-              className="border border-[#7a0000] text-[#7a0000] px-4 py-1.5 font-sans text-xs uppercase tracking-widest hover:bg-[#7a0000] hover:text-white disabled:opacity-40"
+              className="border border-accent text-accent px-4 py-1.5 font-sans text-xs uppercase tracking-widest hover:bg-accent hover:text-black disabled:opacity-40"
             >
               {regimeLoading ? 'Loading…' : 'Regime Aware Loading'}
             </button>
           </div>
           {regimeName && (
-            <p className="font-sans text-[10px] text-[#7a0000] uppercase tracking-widest">
+            <p className="font-sans text-[10px] text-accent uppercase tracking-widest">
               Sliders set for: {regimeName} regime
             </p>
           )}
@@ -296,14 +296,14 @@ export default function TiltTab({ configs, results, onTiltSaved }: Props) {
               </div>
               <div className="w-full border border-black h-1.5">
                 <div
-                  className="h-full bg-[#7a0000] transition-all duration-500"
+                  className="h-full bg-accent transition-all duration-500"
                   style={{ width: `${progress}%` }}
                 />
               </div>
             </div>
           )}
           {error && (
-            <p className="font-sans text-xs text-red-700 uppercase tracking-widest">{error}</p>
+            <p className="font-sans text-xs text-brand-orange uppercase tracking-widest">{error}</p>
           )}
         </div>
 
@@ -334,8 +334,8 @@ export default function TiltTab({ configs, results, onTiltSaved }: Props) {
       {/* Results */}
       {tiltResult && (
         <div className="mt-10 space-y-8">
-          <div className="border-t border-[#7a0000] pt-6">
-            <h3 className="font-sans text-xs uppercase tracking-widest text-[#7a0000] mb-6">
+          <div className="border-t border-accent pt-6">
+            <h3 className="font-sans text-xs uppercase tracking-widest text-accent mb-6">
               Tilt Portfolio Results — {tiltResult.portfolio.length} Positions
             </h3>
           </div>
@@ -384,7 +384,7 @@ export default function TiltTab({ configs, results, onTiltSaved }: Props) {
                 </button>
               </div>
               {saveMsg && (
-                <p className={`font-sans text-xs mt-2 uppercase tracking-widest ${saveMsg.startsWith('Save failed') ? 'text-red-700' : 'text-gray-500'}`}>
+                <p className={`font-sans text-xs mt-2 uppercase tracking-widest ${saveMsg.startsWith('Save failed') ? 'text-brand-orange' : 'text-gray-500'}`}>
                   {saveMsg}
                 </p>
               )}

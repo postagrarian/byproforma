@@ -4,6 +4,7 @@ import {
   XAxis, YAxis, ReferenceLine, ResponsiveContainer,
   Tooltip, Cell,
 } from 'recharts'
+import { PALETTE } from '@/lib/palette'
 
 // ── Shared helpers ────────────────────────────────────────────────────────────
 
@@ -71,7 +72,7 @@ export function CLIChart({ data }: { data: { date: string; value: number }[] }) 
             tick={AXIS} axisLine={false} tickLine={false} width={36} />
           <Tooltip content={<Tip fmt={(v: number) => v.toFixed(2)} />} cursor={{ stroke: '#e5e7eb' }} />
           <ReferenceLine y={100} stroke="#9ca3af" strokeWidth={0.75} strokeDasharray="3 3" />
-          <Area dataKey="value" stroke="#1a1a1a" strokeWidth={1.2} fill="#1a1a1a" fillOpacity={0.06} dot={false} />
+          <Area dataKey="value" stroke={PALETTE.blue} strokeWidth={1.2} fill={PALETTE.blue} fillOpacity={0.06} dot={false} />
         </AreaChart>
       </ResponsiveContainer>
     </Panel>
@@ -92,8 +93,8 @@ export function CPIChart({ data }: { data: { date: string; yoy: number; avg3yr: 
             tick={AXIS} axisLine={false} tickLine={false} width={40} />
           <Tooltip content={<Tip fmt={(v: number) => `${v.toFixed(2)}%`} />} cursor={{ stroke: '#e5e7eb' }} />
           <ReferenceLine y={0} stroke="#9ca3af" strokeWidth={0.5} />
-          <Line dataKey="yoy"    name="YoY"      stroke="#1a1a1a" strokeWidth={1.2} dot={false} connectNulls />
-          <Line dataKey="avg3yr" name="3yr avg"  stroke="#b91c1c" strokeWidth={1}   dot={false} strokeDasharray="4 2" connectNulls />
+          <Line dataKey="yoy"    name="YoY"      stroke={PALETTE.slate} strokeWidth={1.2} dot={false} connectNulls />
+          <Line dataKey="avg3yr" name="3yr avg"  stroke={PALETTE.orange} strokeWidth={1}   dot={false} strokeDasharray="4 2" connectNulls />
         </LineChart>
       </ResponsiveContainer>
     </Panel>
@@ -115,7 +116,7 @@ export function YieldCurveChart({ data }: { data: { date: string; value: number 
           <ReferenceLine y={0} stroke="#000" strokeWidth={0.75} />
           <Bar dataKey="value" name="Spread" maxBarSize={14} radius={0}>
             {data.map((d, i) => (
-              <Cell key={i} fill={d.value >= 0 ? '#1a1a1a' : '#b91c1c'} opacity={0.85} />
+              <Cell key={i} fill={d.value >= 0 ? PALETTE.mint : PALETTE.orange} opacity={0.85} />
             ))}
           </Bar>
         </BarChart>
@@ -138,8 +139,8 @@ export function HYSpreadChart({ data }: { data: { date: string; value: number }[
             tick={AXIS} axisLine={false} tickLine={false} width={40} />
           <Tooltip content={<Tip fmt={(v: number) => `${v.toFixed(2)}%`} />} cursor={{ stroke: '#e5e7eb' }} />
           <ReferenceLine y={4} stroke="#9ca3af" strokeDasharray="3 3" strokeWidth={0.75} label={{ value: '4%', position: 'right', fontSize: 8, fill: '#9ca3af', fontFamily: 'var(--font-dm-sans)' }} />
-          <Area dataKey="value" name="HY OAS" stroke="#b91c1c" strokeWidth={1.2}
-            fill="#b91c1c" fillOpacity={0.07} dot={false} />
+          <Area dataKey="value" name="HY OAS" stroke={PALETTE.brown} strokeWidth={1.2}
+            fill={PALETTE.brown} fillOpacity={0.07} dot={false} />
         </AreaChart>
       </ResponsiveContainer>
     </Panel>

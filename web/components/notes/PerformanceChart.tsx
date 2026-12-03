@@ -3,6 +3,7 @@ import {
   LineChart, Line, XAxis, YAxis, ReferenceLine,
   ResponsiveContainer, Tooltip, Legend,
 } from 'recharts'
+import { PALETTE } from '@/lib/palette'
 
 interface DataPoint {
   date:       string
@@ -92,8 +93,8 @@ function StatsTable({ data, portfolioName, etfTicker }: Props) {
   if (!portStats && !spStats && !etfStats) return null
 
   const rows = [
-    { label: portfolioName,       stats: portStats, color: '#1a1a1a' },
-    { label: 'S&P 500 (VOO)',      stats: spStats,   color: '#b91c1c' },
+    { label: portfolioName,       stats: portStats, color: PALETTE.orange },
+    { label: 'S&P 500 (VOO)',      stats: spStats,   color: PALETTE.slate },
     { label: etfTicker || 'ETF',   stats: etfStats,  color: '#9ca3af' },
   ].filter(r => r.stats)
 
@@ -118,13 +119,13 @@ function StatsTable({ data, portfolioName, etfTicker }: Props) {
             <span className="inline-block w-2 h-2 rounded-full flex-shrink-0" style={{ background: color }} />
             <span className="font-sans text-[10px] truncate">{label}</span>
           </div>
-          <span className={`font-sans text-[10px] tabular-nums text-right ${stats!.totalReturn >= 0 ? 'text-black' : 'text-red-700'}`}>
+          <span className={`font-sans text-[10px] tabular-nums text-right ${stats!.totalReturn >= 0 ? 'text-black' : 'text-brand-orange'}`}>
             {fmtPct(stats!.totalReturn)}
           </span>
           <span className="font-sans text-[10px] tabular-nums text-right text-gray-700">
             {fmtNum(stats!.vol)}
           </span>
-          <span className={`font-sans text-[10px] tabular-nums text-right ${stats!.sharpe >= 0 ? 'text-black' : 'text-red-700'}`}>
+          <span className={`font-sans text-[10px] tabular-nums text-right ${stats!.sharpe >= 0 ? 'text-black' : 'text-brand-orange'}`}>
             {fmtNum(stats!.sharpe)}
           </span>
         </div>
@@ -178,9 +179,9 @@ export default function PerformanceChart({ data, etfTicker, portfolioName }: Pro
             wrapperStyle={{ fontFamily: 'var(--font-dm-sans)', fontSize: 10,
                             textTransform: 'uppercase', letterSpacing: '0.08em' }}
           />
-          <Line dataKey="portfolio" name={portfolioName} stroke="#1a1a1a"
+          <Line dataKey="portfolio" name={portfolioName} stroke={PALETTE.orange}
                 strokeWidth={1.5} dot={false} connectNulls />
-          <Line dataKey="sp500" name="S&P 500 (VOO)" stroke="#b91c1c"
+          <Line dataKey="sp500" name="S&P 500 (VOO)" stroke={PALETTE.slate}
                 strokeWidth={1} dot={false} strokeDasharray="4 2" connectNulls />
           <Line dataKey="etf" name={etfTicker} stroke="#9ca3af"
                 strokeWidth={1} dot={false} strokeDasharray="2 3" connectNulls />

@@ -58,7 +58,7 @@ function pct(n: number | null) {
 }
 function pctColor(n: number | null) {
   if (n == null) return 'text-gray-400'
-  return n >= 0 ? 'text-black' : 'text-red-700'
+  return n >= 0 ? 'text-black' : 'text-brand-orange'
 }
 function fmtDate(d: string) {
   return new Date(d + 'T00:00:00').toLocaleDateString('en-US',
@@ -95,7 +95,7 @@ function PerformanceCard({ e }: { e: PerfEntry }) {
         {e.cumulative_return != null && (
           <div className="text-right">
             <p className="font-sans text-[10px] text-gray-400 uppercase tracking-widest">Cumulative</p>
-            <p className={`font-sans text-sm font-bold ${e.cumulative_return >= 100 ? 'text-black' : 'text-red-700'}`}>
+            <p className={`font-sans text-sm font-bold ${e.cumulative_return >= 100 ? 'text-black' : 'text-brand-orange'}`}>
               {e.cumulative_return.toFixed(2)}
             </p>
           </div>
@@ -136,7 +136,7 @@ function PerformanceCard({ e }: { e: PerfEntry }) {
                 <div key={h.ticker} className="grid grid-cols-[auto_1fr_auto] gap-x-2 items-baseline">
                   <span className="font-sans text-xs font-bold">{h.ticker}</span>
                   <span className="font-sans text-[10px] text-gray-400 truncate">{h.name}</span>
-                  <span className={`font-sans text-xs tabular-nums ${pos ? 'text-black' : 'text-red-700'}`}>
+                  <span className={`font-sans text-xs tabular-nums ${pos ? 'text-black' : 'text-brand-orange'}`}>
                     {h.return_pct >= 0 ? '+' : ''}{h.return_pct.toFixed(2)}%
                   </span>
                 </div>
@@ -210,7 +210,7 @@ function BlogCard({ e, onDelete }: { e: BlogEntry; onDelete: (id: number) => voi
         </div>
         <button
           onClick={() => { if (confirm('Delete this post?')) onDelete(e.id) }}
-          className="font-sans text-[10px] text-gray-300 hover:text-red-700 uppercase tracking-widest ml-4 flex-shrink-0"
+          className="font-sans text-[10px] text-gray-300 hover:text-brand-orange uppercase tracking-widest ml-4 flex-shrink-0"
         >
           Delete
         </button>

@@ -4,6 +4,7 @@ import {
   ReferenceLine, Cell, Tooltip, LabelList,
 } from 'recharts'
 import { SectorWeight } from '@/types'
+import { PALETTE } from '@/lib/palette'
 
 interface Props { rows: SectorWeight[] }
 
@@ -72,7 +73,7 @@ export default function SectorDriftChart({ rows }: Props) {
             {data.map((d, i) => (
               <Cell
                 key={i}
-                fill={d.inside ? '#333' : (d.diff > 0 ? '#b91c1c' : '#b91c1c')}
+                fill={d.inside ? PALETTE.slate : PALETTE.orange}
                 opacity={d.inside ? 0.75 : 1}
               />
             ))}

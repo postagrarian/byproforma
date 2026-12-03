@@ -4,6 +4,7 @@ import {
   PolarAngleAxis, PolarRadiusAxis, Radar, Legend, Tooltip,
 } from 'recharts'
 import { FactorLoading } from '@/types'
+import { PALETTE } from '@/lib/palette'
 
 interface Props {
   rows:       FactorLoading[]
@@ -80,8 +81,8 @@ export default function FactorRadarChart({ rows, etfTicker }: Props) {
           <Radar
             name="Portfolio"
             dataKey="portfolio"
-            stroke="#b91c1c"
-            fill="#b91c1c"
+            stroke={PALETTE.orange}
+            fill={PALETTE.orange}
             fillOpacity={0.08}
             strokeWidth={1.5}
           />

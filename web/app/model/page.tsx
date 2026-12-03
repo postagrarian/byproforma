@@ -90,10 +90,10 @@ type MCResult = {
 
 // ── Group badge colours ─────────────────────────────────────────────────────
 const GROUP_STYLE: Record<string, string> = {
-  equity:       'bg-black text-white',
-  real_assets:  'bg-gray-600 text-white',
-  fixed_income: 'bg-gray-300 text-black',
-  alternatives: 'bg-yellow-100 text-black border border-yellow-300',
+  equity:       'bg-brand-slate text-white',
+  real_assets:  'bg-brand-brown text-white',
+  fixed_income: 'bg-brand-blue text-black',
+  alternatives: 'bg-brand-orange text-black',
 }
 
 const GROUP_LABEL: Record<string, string> = {
@@ -495,7 +495,7 @@ export default function ModelPage() {
           </button>
 
           {error && (
-            <p className="font-sans text-xs text-red-700 uppercase tracking-widest mt-3">
+            <p className="font-sans text-xs text-brand-orange uppercase tracking-widest mt-3">
               {error}
             </p>
           )}
@@ -648,7 +648,7 @@ export default function ModelPage() {
                           return (
                             <div
                               key={i}
-                              className={`absolute rounded-full ${isSelected ? 'bg-red-600 z-10' : 'bg-black'}`}
+                              className={`absolute rounded-full ${isSelected ? 'bg-accent z-10' : 'bg-black'}`}
                               style={{
                                 left: `${x}%`, top: `${y}%`,
                                 width: isSelected ? '8px' : '4px',
@@ -742,7 +742,7 @@ export default function ModelPage() {
             </button>
 
             {mcError && (
-              <p className="font-sans text-xs text-red-700 uppercase tracking-widest mt-3">
+              <p className="font-sans text-xs text-brand-orange uppercase tracking-widest mt-3">
                 {mcError}
               </p>
             )}
@@ -754,8 +754,8 @@ export default function ModelPage() {
                   <div className="border border-black p-3">
                     <p className="font-sans text-[10px] text-gray-500 uppercase tracking-widest">Success Rate</p>
                     <p className={`font-sans text-2xl font-bold mt-0.5 ${
-                      mcResult.success_rate >= 0.9 ? 'text-green-700' :
-                      mcResult.success_rate >= 0.75 ? 'text-yellow-700' : 'text-red-700'
+                      mcResult.success_rate >= 0.9 ? 'chip-gain inline-block px-1.5' :
+                      mcResult.success_rate >= 0.75 ? 'text-brand-brown' : 'text-brand-orange'
                     }`}>
                       {(mcResult.success_rate * 100).toFixed(1)}%
                     </p>
@@ -814,7 +814,7 @@ export default function ModelPage() {
                                 return (
                                   <td key={p} className={`py-1 pr-4 text-right ${
                                     p === '50' ? 'font-bold' : 'text-gray-600'
-                                  } ${val <= 0 ? 'text-red-600' : ''}`}>
+                                  } ${val <= 0 ? 'text-brand-orange' : ''}`}>
                                     ${val.toLocaleString(undefined, {maximumFractionDigits: 0})}
                                   </td>
                                 )

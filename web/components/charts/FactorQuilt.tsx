@@ -3,6 +3,7 @@ import {
   BarChart, Bar, XAxis, YAxis, ReferenceLine,
   ResponsiveContainer, Cell, Tooltip,
 } from 'recharts'
+import { PALETTE } from '@/lib/palette'
 
 export interface FactorPanel {
   key:        string
@@ -24,7 +25,7 @@ function CustomTooltip({ active, payload, label }: any) {
   return (
     <div className="bg-white border border-black px-2 py-1 font-sans text-[10px] uppercase tracking-widest">
       <div className="text-gray-400">{label}</div>
-      <div className={v >= 0 ? 'text-black font-bold' : 'text-red-700 font-bold'}>{fmt(v)}</div>
+      <div className={v >= 0 ? 'text-black font-bold' : 'text-brand-orange font-bold'}>{fmt(v)}</div>
     </div>
   )
 }
@@ -45,7 +46,7 @@ function Panel({ panel }: { panel: FactorPanel }) {
           <span className="font-sans text-[10px] text-gray-400 ml-2 uppercase tracking-widest">{desc}</span>
         </div>
         {latest != null && (
-          <span className={`font-sans text-xs font-bold tabular-nums ${latest >= 0 ? 'text-black' : 'text-red-700'}`}>
+          <span className={`font-sans text-xs font-bold tabular-nums ${latest >= 0 ? 'text-black' : 'text-brand-orange'}`}>
             {fmt(latest)}
           </span>
         )}
@@ -78,7 +79,7 @@ function Panel({ panel }: { panel: FactorPanel }) {
           <ReferenceLine y={0} stroke="#000" strokeWidth={0.75} />
           <Bar dataKey="value" maxBarSize={16} radius={0}>
             {data.map((d, i) => (
-              <Cell key={i} fill={d.value >= 0 ? '#1a1a1a' : '#b91c1c'} opacity={0.85} />
+              <Cell key={i} fill={d.value >= 0 ? PALETTE.mint : PALETTE.orange} opacity={0.85} />
             ))}
           </Bar>
         </BarChart>

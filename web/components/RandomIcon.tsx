@@ -1,6 +1,7 @@
 'use client'
 import { useMemo } from 'react'
 import Link from 'next/link'
+import { PALETTE } from '@/lib/palette'
 
 // Generates a random "factor fingerprint" — a 6-spoke radar shape
 // with random spoke lengths, thematic to the 6 FF factors.
@@ -41,7 +42,7 @@ export default function RandomIcon({ size = 64 }: { size?: number }) {
         <polygon
           points={guide}
           fill="none"
-          stroke="#b91c1c"
+          stroke={PALETTE.orange}
           strokeWidth="0.5"
           strokeDasharray="2 2"
           opacity="0.3"
@@ -52,7 +53,7 @@ export default function RandomIcon({ size = 64 }: { size?: number }) {
             key={i}
             x1={cx} y1={cy}
             x2={p.x} y2={p.y}
-            stroke="#b91c1c"
+            stroke={PALETTE.orange}
             strokeWidth="0.75"
             opacity="0.4"
           />
@@ -60,14 +61,14 @@ export default function RandomIcon({ size = 64 }: { size?: number }) {
         {/* Filled polygon */}
         <polygon
           points={polygon}
-          fill="#b91c1c"
+          fill={PALETTE.orange}
           fillOpacity="0.12"
-          stroke="#b91c1c"
+          stroke={PALETTE.orange}
           strokeWidth="1"
           strokeLinejoin="round"
         />
         {/* Center dot */}
-        <circle cx={cx} cy={cy} r="2" fill="#b91c1c" opacity="0.6" />
+        <circle cx={cx} cy={cy} r="2" fill={PALETTE.orange} opacity="0.6" />
       </svg>
     </Link>
   )

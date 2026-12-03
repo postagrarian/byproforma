@@ -63,18 +63,18 @@ export default function TabBar({ configs, savedTilts, activeTab, onSelect, onDel
                     key={t.id}
                     className={[
                       'flex items-center border-r border-black self-end',
-                      isActive ? 'bg-[#7a0000]' : 'bg-white hover:bg-red-50',
+                      isActive ? 'bg-accent' : 'bg-white hover:bg-accent/10',
                     ].join(' ')}
                   >
                     <button
                       onClick={() => onSelect(tab)}
                       className={[
                         'px-4 py-2 text-xs font-sans tracking-widest uppercase transition-none flex items-center gap-1.5',
-                        isActive ? 'text-white' : 'text-[#7a0000]',
+                        isActive ? 'text-black' : 'text-accent',
                       ].join(' ')}
                     >
                       {t.isLive && (
-                        <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${isActive ? 'bg-green-300' : 'bg-green-600'}`} />
+                        <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 bg-brand-mint ring-1 ring-black/40`} />
                       )}
                       {t.name}
                     </button>
@@ -85,7 +85,7 @@ export default function TabBar({ configs, savedTilts, activeTab, onSelect, onDel
                       }}
                       className={[
                         'pr-3 py-2 text-xs transition-none',
-                        isActive ? 'text-red-200 hover:text-white' : 'text-gray-300 hover:text-[#7a0000]',
+                        isActive ? 'text-black/50 hover:text-black' : 'text-gray-300 hover:text-accent',
                       ].join(' ')}
                       title="Delete"
                     >
@@ -106,8 +106,8 @@ export default function TabBar({ configs, savedTilts, activeTab, onSelect, onDel
           className={[
             'px-4 py-1.5 font-sans text-xs uppercase tracking-widest border transition-none',
             activeTab === 'tilt'
-              ? 'bg-[#7a0000] text-white border-[#7a0000]'
-              : 'bg-white text-[#7a0000] border-[#7a0000] hover:bg-[#7a0000] hover:text-white',
+              ? 'bg-accent text-black border-accent'
+              : 'bg-white text-accent border-accent hover:bg-accent hover:text-black',
           ].join(' ')}
         >
           + Active Tilt

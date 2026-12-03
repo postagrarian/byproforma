@@ -32,7 +32,7 @@ function NavLink({ item, isActive, authed }: { item: NavItem; isActive: boolean;
   const cls = [
     'flex items-center gap-1.5 font-sans text-[11px] uppercase tracking-widest',
     isActive
-      ? 'text-black font-bold border-b-2 border-black pb-0.5'
+      ? 'text-black font-bold border-b-2 border-accent pb-0.5'
       : 'text-gray-500 hover:text-black',
   ].join(' ')
 

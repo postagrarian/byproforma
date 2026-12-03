@@ -20,7 +20,7 @@ function aum(n: number | null | undefined) {
 
 function returnColor(n: number | null | undefined) {
   if (n == null) return 'text-black'
-  return n >= 0 ? 'text-green-700' : 'text-red-700'
+  return n >= 0 ? 'chip-gain px-1' : 'text-brand-orange'
 }
 
 export default function ETFHeader({ ticker, overview, runDate }: Props) {

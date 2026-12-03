@@ -8,7 +8,7 @@ interface Props {
 function fmt(n: number) { return (n * 100).toFixed(1) + '%' }
 function diffColor(d: number) {
   if (Math.abs(d) <= 0.03) return 'text-black'
-  return d > 0 ? 'text-green-700' : 'text-red-700'
+  return d > 0 ? 'chip-gain' : 'text-brand-orange'
 }
 
 export default function SectorTable({ rows, etfTicker }: Props) {

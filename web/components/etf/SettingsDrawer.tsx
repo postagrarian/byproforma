@@ -148,14 +148,14 @@ export default function SettingsDrawer({
               <button
                 onClick={handleClear}
                 disabled={clearing}
-                className="border border-black px-3 py-1 hover:bg-red-700 hover:text-white hover:border-red-700 uppercase tracking-widest text-gray-500 disabled:opacity-40"
+                className="border border-black px-3 py-1 hover:bg-accent hover:text-black hover:border-accent uppercase tracking-widest text-gray-500 disabled:opacity-40"
               >
                 {clearing ? 'Clearing…' : 'Clear'}
               </button>
             )}
           </div>
           {saveErr && (
-            <p className="text-red-700 text-xs mb-3 uppercase tracking-widest">{saveErr}</p>
+            <p className="text-brand-orange text-xs mb-3 uppercase tracking-widest">{saveErr}</p>
           )}
 
           {/* Run */}
