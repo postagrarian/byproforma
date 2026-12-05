@@ -1,5 +1,6 @@
 'use client'
 
+import Image from 'next/image'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ALLOC_COLORS,
@@ -196,16 +197,22 @@ export default function MandyWorkspace() {
       <aside className="lg:w-56 lg:shrink-0 lg:sticky lg:top-0 lg:h-dvh border-b lg:border-b-0 lg:border-r border-black bg-white flex flex-col justify-between">
         <div>
           {/* Brand Block */}
-          <div className="px-4 py-3 border-b border-black flex items-center justify-between">
-            <div>
-              <div className="text-sm font-bold tracking-[0.12em] uppercase">MANDY</div>
-              <div className="text-[9px] uppercase tracking-[0.14em] font-light text-black/60">
-                OCIO Intel · $250M–$5B US
-              </div>
+          <div className="px-4 py-3.5 border-b border-black bg-white">
+            <Image
+              src="/mandy-logo.png"
+              alt="Mandy — OCIO Competitive Research"
+              width={188}
+              height={61}
+              unoptimized
+              priority
+              className="w-[188px] h-auto block"
+            />
+            <div className="mt-2.5 flex items-center justify-between text-[9px] uppercase tracking-[0.14em] font-light text-black/55">
+              <span>US $250M–$5B</span>
+              <span className="border border-black/30 px-1 py-0.5 text-[8px] font-bold text-black/70">
+                UNLISTED
+              </span>
             </div>
-            <span className="text-[9px] uppercase tracking-[0.12em] border border-black px-1 py-0.5 font-bold">
-              UNLISTED
-            </span>
           </div>
 
           {/* Primary Nav */}
@@ -224,12 +231,14 @@ export default function MandyWorkspace() {
                   type="button"
                   onClick={() => setTab(item.id)}
                   className={`px-4 py-2.5 text-left text-xs uppercase tracking-[0.12em] flex items-center justify-between gap-2 border-r lg:border-r-0 lg:border-b border-black/15 whitespace-nowrap cursor-pointer ${
-                    active ? 'bg-black text-white font-bold' : 'bg-white text-black font-light hover:bg-black/5'
+                    active
+                      ? 'bg-black/[0.04] text-black font-bold border-b-2 border-b-brand-orange lg:border-b-black/15 lg:border-l-[3px] lg:border-l-brand-orange'
+                      : 'bg-white text-black/75 font-light hover:bg-black/[0.02] hover:text-black'
                   }`}
                 >
                   <span>{item.label}</span>
                   {item.count !== undefined && (
-                    <span className={`text-[10px] tabular-nums ${active ? 'text-white/80' : 'text-black/50'}`}>
+                    <span className={`text-[10px] tabular-nums ${active ? 'text-black font-bold' : 'text-black/45'}`}>
                       {item.count.toLocaleString()}
                     </span>
                   )}
@@ -387,7 +396,7 @@ export default function MandyWorkspace() {
             )}
 
             {/* Filter Toolbar */}
-            <div className="border border-black p-3 space-y-2.5">
+            <div className="border border-black p-3 space-y-2.5 bg-white">
               <div className="flex flex-wrap items-center gap-1.5">
                 {SEGMENTS.map((s) => (
                   <button
@@ -397,8 +406,10 @@ export default function MandyWorkspace() {
                       setSegment(s.key)
                       setOffset(0)
                     }}
-                    className={`px-2.5 py-1 text-[10px] uppercase tracking-[0.12em] border border-black cursor-pointer ${
-                      segment === s.key ? 'bg-black text-white font-bold' : 'bg-white text-black font-light hover:bg-black/5'
+                    className={`px-2.5 py-1 text-[10px] uppercase tracking-[0.12em] border cursor-pointer ${
+                      segment === s.key
+                        ? 'border-black bg-brand-orange text-black font-bold'
+                        : 'border-black/30 bg-white text-black font-light hover:border-black'
                     }`}
                   >
                     {s.label}
@@ -463,10 +474,10 @@ export default function MandyWorkspace() {
             </div>
 
             {/* Prospects Table */}
-            <div className="border border-black overflow-x-auto">
+            <div className="border border-black overflow-x-auto bg-white">
               <table className="w-full text-xs">
                 <thead>
-                  <tr className="border-b border-black bg-black text-white text-left text-[9px] uppercase tracking-[0.12em]">
+                  <tr className="border-b-2 border-black bg-white text-black text-left text-[9px] uppercase tracking-[0.12em]">
                     <th className="py-2 px-2.5 font-bold">Institution</th>
                     <th className="py-2 px-2 font-bold">Segment</th>
                     <th className="py-2 px-2 font-bold text-right">AUM</th>
@@ -673,7 +684,7 @@ export default function MandyWorkspace() {
                 </select>
               </div>
 
-              <div className="border border-black divide-y divide-black/15 max-h-[68vh] overflow-y-auto">
+              <div className="border border-black divide-y divide-black/15 max-h-[68vh] overflow-y-auto bg-white">
                 {filteredCompetitors.map((c) => {
                   const active = activeCompetitor?.name === c.name
                   return (
@@ -682,18 +693,20 @@ export default function MandyWorkspace() {
                       type="button"
                       onClick={() => setSelectedComp(c.name)}
                       className={`w-full text-left px-3 py-2.5 flex items-center justify-between gap-3 cursor-pointer ${
-                        active ? 'bg-black text-white' : 'bg-white text-black hover:bg-black/5'
+                        active
+                          ? 'bg-black/[0.04] text-black border-l-[3px] border-l-brand-orange'
+                          : 'bg-white text-black hover:bg-black/[0.02]'
                       }`}
                     >
                       <div className="min-w-0">
                         <div className="text-xs font-bold truncate">{c.name}</div>
-                        <div className={`text-[10px] uppercase tracking-[0.1em] mt-0.5 ${active ? 'text-white/75' : 'text-black/60'}`}>
+                        <div className="text-[10px] uppercase tracking-[0.1em] mt-0.5 text-black/60">
                           {c.roles.join(' · ')}
                         </div>
                       </div>
                       <div className="text-right tabular-nums shrink-0">
                         <div className="text-xs font-bold">{c.mandate_count} mandates</div>
-                        <div className={`text-[10px] ${active ? 'text-white/75' : 'text-black/60'}`}>
+                        <div className="text-[10px] text-black/60">
                           {fmtUsd(c.total_aum_usd)}
                         </div>
                       </div>
@@ -733,10 +746,10 @@ export default function MandyWorkspace() {
                     </div>
                   </div>
 
-                  <div className="overflow-x-auto border border-black">
+                  <div className="overflow-x-auto border border-black bg-white">
                     <table className="w-full text-xs">
                       <thead>
-                        <tr className="border-b border-black bg-black text-white text-left text-[9px] uppercase tracking-[0.12em]">
+                        <tr className="border-b-2 border-black bg-white text-black text-left text-[9px] uppercase tracking-[0.12em]">
                           <th className="py-1.5 px-2 font-bold">Client Institution</th>
                           <th className="py-1.5 px-2 font-bold">Segment</th>
                           <th className="py-1.5 px-2 font-bold">Role</th>
@@ -872,8 +885,10 @@ export default function MandyWorkspace() {
                       key={f.k || 'all'}
                       type="button"
                       onClick={() => setEventTypeFilter(f.k)}
-                      className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.1em] border border-black cursor-pointer ${
-                        eventTypeFilter === f.k ? 'bg-black text-white font-bold' : 'bg-white text-black font-light'
+                      className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.1em] border cursor-pointer ${
+                        eventTypeFilter === f.k
+                          ? 'border-black bg-brand-orange text-black font-bold'
+                          : 'border-black/30 bg-white text-black font-light hover:border-black'
                       }`}
                     >
                       {f.l}
@@ -942,10 +957,10 @@ export default function MandyWorkspace() {
               <div className="text-xs font-bold uppercase tracking-[0.12em]">
                 Recent Agent Execution Log
               </div>
-              <div className="border border-black overflow-x-auto">
+              <div className="border border-black overflow-x-auto bg-white">
                 <table className="w-full text-xs">
                   <thead>
-                    <tr className="border-b border-black bg-black text-white text-left text-[9px] uppercase tracking-[0.12em]">
+                    <tr className="border-b-2 border-black bg-white text-black text-left text-[9px] uppercase tracking-[0.12em]">
                       <th className="py-1.5 px-2 font-bold">Agent</th>
                       <th className="py-1.5 px-2 font-bold">Stage</th>
                       <th className="py-1.5 px-2 font-bold">Status</th>
