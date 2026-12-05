@@ -192,96 +192,115 @@ export default function MandyWorkspace() {
   }
 
   return (
-    <div className="min-h-dvh bg-white text-black flex flex-col lg:flex-row">
-      {/* Left Sidebar (matches /engine 224px industrial column) */}
-      <aside className="lg:w-56 lg:shrink-0 lg:sticky lg:top-0 lg:h-dvh border-b lg:border-b-0 lg:border-r border-black bg-white flex flex-col justify-between">
-        <div>
-          {/* Brand Block */}
-          <div className="px-4 py-3.5 border-b border-black bg-white">
-            <Image
-              src="/mandy-logo.png"
-              alt="Mandy — OCIO Competitive Research"
-              width={188}
-              height={61}
-              unoptimized
-              priority
-              className="w-[188px] h-auto block"
-            />
-            <div className="mt-2.5 flex items-center justify-between text-[9px] uppercase tracking-[0.14em] font-light text-black/55">
-              <span>US $250M–$5B</span>
-              <span className="border border-black/30 px-1 py-0.5 text-[8px] font-bold text-black/70">
-                UNLISTED
-              </span>
+    <div className="min-h-dvh bg-white text-black flex flex-col">
+      {/* Full-Width Editorial Masthead — gives the Mandy logo generous breathing room */}
+      <header className="border-b border-black bg-white px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-5 min-w-0">
+          <Image
+            src="/mandy-logo.png"
+            alt="Mandy — OCIO Competitive Research"
+            width={300}
+            height={97}
+            unoptimized
+            priority
+            className="w-[235px] sm:w-[295px] h-auto block shrink-0"
+          />
+          <div className="hidden md:block border-l border-black/20 pl-5 leading-snug">
+            <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-black">
+              Multi-Asset OCIO Intelligence
+            </div>
+            <div className="text-xs font-light text-black/60 mt-0.5">
+              US Endowments, Foundations, Hospitals, Public &amp; Private DB Pensions, Insurance ($250M–$5B)
             </div>
           </div>
-
-          {/* Primary Nav */}
-          <nav className="flex lg:flex-col overflow-x-auto lg:overflow-visible border-b border-black lg:border-b-0">
-            {(
-              [
-                { id: 'prospects', label: 'Prospects', count: summary?.total_institutions },
-                { id: 'competitors', label: 'Competitors', count: competitors.length || undefined },
-                { id: 'signals', label: 'Signals & Agents', count: summary?.total_events },
-              ] as const
-            ).map((item) => {
-              const active = tab === item.id
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setTab(item.id)}
-                  className={`px-4 py-2.5 text-left text-xs uppercase tracking-[0.12em] flex items-center justify-between gap-2 border-r lg:border-r-0 lg:border-b border-black/15 whitespace-nowrap cursor-pointer ${
-                    active
-                      ? 'bg-black/[0.04] text-black font-bold border-b-2 border-b-brand-orange lg:border-b-black/15 lg:border-l-[3px] lg:border-l-brand-orange'
-                      : 'bg-white text-black/75 font-light hover:bg-black/[0.02] hover:text-black'
-                  }`}
-                >
-                  <span>{item.label}</span>
-                  {item.count !== undefined && (
-                    <span className={`text-[10px] tabular-nums ${active ? 'text-black font-bold' : 'text-black/45'}`}>
-                      {item.count.toLocaleString()}
-                    </span>
-                  )}
-                </button>
-              )
-            })}
-          </nav>
-
-          {/* Live Oscillator Widget (desktop sidebar) */}
-          <div className="hidden lg:block p-3">
-            <AgentOscillator
-              activeJobCount={activeJobCount}
-              totalInstitutions={summary?.total_institutions || 0}
-              enrichedCount={summary?.enriched_count || 0}
-            />
-          </div>
         </div>
 
-        {/* Bottom Status */}
-        <div className="hidden lg:block px-4 py-3 border-t border-black text-[10px] font-light text-black/60">
-          <div className="uppercase tracking-[0.12em] font-bold text-black mb-0.5">
-            byProforma · Multi-Agent
-          </div>
-          <div>Store: {summary?.backend || 'connecting...'}</div>
-          <div>US E&F · DB · Insurance</div>
+        <div className="flex items-center gap-2.5">
+          <span className="text-[9px] uppercase tracking-[0.14em] border border-black/35 px-2 py-1 font-bold text-black/75">
+            UNLISTED · US $250M–$5B
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              loadSummaryAndRuns()
+              if (tab === 'prospects') loadProspects()
+              if (tab === 'competitors') loadCompetitors()
+              if (tab === 'signals') loadEvents()
+            }}
+            className="btn-industrial px-3 py-1 text-[10px] uppercase tracking-[0.12em] font-bold bg-white text-black"
+          >
+            Refresh
+          </button>
         </div>
-      </aside>
+      </header>
 
-      {/* Main Content */}
-      <main className="flex-1 min-w-0 p-4 sm:p-6">
-        {/* Top Bar with Compact Oscillator on mobile & Quick Refresh */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-black mb-5">
+      <div className="flex-1 flex flex-col lg:flex-row min-h-0">
+        {/* Left Sidebar (matches /engine 224px industrial column) */}
+        <aside className="lg:w-56 lg:shrink-0 lg:sticky lg:top-0 lg:self-start lg:min-h-[calc(100dvh-130px)] border-b lg:border-b-0 lg:border-r border-black bg-white flex flex-col justify-between">
           <div>
-            <h1 className="text-base font-bold uppercase tracking-[0.12em] mb-0.5!">
-              {tab === 'prospects' && 'Institutional Prospect Database'}
-              {tab === 'competitors' && 'Service Provider & Competitor Landscape'}
-              {tab === 'signals' && 'Market Signals & Multi-Agent Console'}
-            </h1>
-            <div className="text-xs font-light text-black/70">
-              US Endowments, Foundations, Hospitals, Public & Private DB Pensions, and Insurance General Accounts ($250M–$5B)
+            {/* Primary Nav */}
+            <nav className="flex lg:flex-col overflow-x-auto lg:overflow-visible border-b border-black lg:border-b-0">
+              {(
+                [
+                  { id: 'prospects', label: 'Prospects', count: summary?.total_institutions },
+                  { id: 'competitors', label: 'Competitors', count: competitors.length || undefined },
+                  { id: 'signals', label: 'Signals & Agents', count: summary?.total_events },
+                ] as const
+              ).map((item) => {
+                const active = tab === item.id
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setTab(item.id)}
+                    className={`px-4 py-2.5 text-left text-xs uppercase tracking-[0.12em] flex items-center justify-between gap-2 border-r lg:border-r-0 lg:border-b border-black/15 whitespace-nowrap cursor-pointer ${
+                      active
+                        ? 'bg-black/[0.04] text-black font-bold border-b-2 border-b-brand-orange lg:border-b-black/15 lg:border-l-[3px] lg:border-l-brand-orange'
+                        : 'bg-white text-black/75 font-light hover:bg-black/[0.02] hover:text-black'
+                    }`}
+                  >
+                    <span>{item.label}</span>
+                    {item.count !== undefined && (
+                      <span className={`text-[10px] tabular-nums ${active ? 'text-black font-bold' : 'text-black/45'}`}>
+                        {item.count.toLocaleString()}
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
+            </nav>
+
+            {/* Live Oscillator Widget (desktop sidebar) */}
+            <div className="hidden lg:block p-3">
+              <AgentOscillator
+                activeJobCount={activeJobCount}
+                totalInstitutions={summary?.total_institutions || 0}
+                enrichedCount={summary?.enriched_count || 0}
+              />
             </div>
           </div>
-          <div className="flex items-center gap-2">
+
+          {/* Bottom Status */}
+          <div className="hidden lg:block px-4 py-3 border-t border-black text-[10px] font-light text-black/60">
+            <div className="uppercase tracking-[0.12em] font-bold text-black mb-0.5">
+              byProforma · Multi-Agent
+            </div>
+            <div>Store: {summary?.backend || 'connecting...'}</div>
+            <div>US E&amp;F · DB · Insurance</div>
+          </div>
+        </aside>
+
+        {/* Main Content */}
+        <main className="flex-1 min-w-0 p-4 sm:p-6 bg-white">
+          {/* Compact Section Header */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-dashed border-black/40 mb-5">
+            <div>
+              <h1 className="text-sm font-bold uppercase tracking-[0.14em] mb-0!">
+                {tab === 'prospects' && 'Institutional Prospect Database'}
+                {tab === 'competitors' && 'Service Provider & Competitor Landscape'}
+                {tab === 'signals' && 'Market Signals & Multi-Agent Console'}
+              </h1>
+            </div>
             <div className="lg:hidden">
               <AgentOscillator
                 compact
@@ -290,20 +309,7 @@ export default function MandyWorkspace() {
                 enrichedCount={summary?.enriched_count || 0}
               />
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                loadSummaryAndRuns()
-                if (tab === 'prospects') loadProspects()
-                if (tab === 'competitors') loadCompetitors()
-                if (tab === 'signals') loadEvents()
-              }}
-              className="btn-industrial px-3 py-1 text-[10px] uppercase tracking-[0.12em] font-bold bg-white text-black"
-            >
-              Refresh
-            </button>
           </div>
-        </div>
 
         {apiError && (
           <div className="border border-brand-orange p-3 mb-4 text-xs text-brand-orange font-bold">
@@ -1000,7 +1006,8 @@ export default function MandyWorkspace() {
             </section>
           </div>
         )}
-      </main>
+        </main>
+      </div>
 
       {/* Slide-Over Dossier Drawer */}
       <DossierDrawer
