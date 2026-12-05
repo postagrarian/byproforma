@@ -3,7 +3,7 @@ import { useEffect, useState, useCallback } from 'react'
 import { useRouter }         from 'next/navigation'
 import { isAuthenticated }   from '@/lib/auth'
 import Header                from '@/components/layout/Header'
-import TabBar                from '@/components/layout/TabBar'
+import EngineSidebar         from '@/components/layout/EngineSidebar'
 import ETFTab                from '@/components/etf/ETFTab'
 import TiltTab               from '@/components/tilt/TiltTab'
 import SavedTiltTab          from '@/components/tilt/SavedTiltTab'
@@ -95,37 +95,39 @@ export default function Home() {
     <div className="min-h-screen">
       <div className="max-w-5xl mx-auto px-6 pt-6">
         <Header />
-        <TabBar
-          configs={configs}
-          savedTilts={savedTilts}
-          activeTab={activeTab}
-          onSelect={setActiveTab}
-          onDeleteTilt={handleDeleteTilt}
-        />
-        <main>
-          {activeTab === 'tilt' ? (
-            <TiltTab
-              configs={configs}
-              results={results}
-              onTiltSaved={() => { loadSavedTilts() }}
-            />
-          ) : activeSavedTilt ? (
-            <SavedTiltTab
-              tilt={activeSavedTilt}
-              configs={configs}
-              onDelete={(id) => { handleDeleteTilt(id) }}
-              onRebalanced={loadSavedTilts}
-            />
-          ) : activeConfig ? (
-            <ETFTab
-              key={activeTab}
-              config={activeConfig}
-              result={results[slotNum] ?? null}
-              onConfigSaved={handleConfigSaved}
-              onResultUpdated={(r) => handleResultUpdated(slotNum, r)}
-            />
-          ) : null}
-        </main>
+        <div className="flex flex-col lg:flex-row lg:items-start">
+          <EngineSidebar
+            configs={configs}
+            savedTilts={savedTilts}
+            activeTab={activeTab}
+            onSelect={setActiveTab}
+            onDeleteTilt={handleDeleteTilt}
+          />
+          <main className="flex-1 min-w-0">
+            {activeTab === 'tilt' ? (
+              <TiltTab
+                configs={configs}
+                results={results}
+                onTiltSaved={() => { loadSavedTilts() }}
+              />
+            ) : activeSavedTilt ? (
+              <SavedTiltTab
+                tilt={activeSavedTilt}
+                configs={configs}
+                onDelete={(id) => { handleDeleteTilt(id) }}
+                onRebalanced={loadSavedTilts}
+              />
+            ) : activeConfig ? (
+              <ETFTab
+                key={activeTab}
+                config={activeConfig}
+                result={results[slotNum] ?? null}
+                onConfigSaved={handleConfigSaved}
+                onResultUpdated={(r) => handleResultUpdated(slotNum, r)}
+              />
+            ) : null}
+          </main>
+        </div>
       </div>
     </div>
   )

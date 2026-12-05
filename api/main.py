@@ -286,6 +286,135 @@ def performance_attribution(trade_date: str):
     }
 
 
+@app.get("/public/live-portfolio")
+def public_live_portfolio():
+    """
+    The currently designated Live Portfolio with target weights, current
+    (drifted) weights, and P&L per holding since the portfolio was rebalanced.
+
+    Current weights come from the daily performance cron's drifted_weights
+    chain; if that row is missing the weights are re-derived buy-and-hold from
+    prices. P&L is measured from the last close on or before the run_date
+    (the rebalance) to the latest available close.
+    """
+    from datetime import date as _date, timedelta as _timedelta
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    import requests as _requests
+
+    sb = __import__('db.supabase', fromlist=['get_client']).get_client()
+
+    run_res = (sb.table("tilt_portfolio_runs").select("*")
+                 .eq("is_live", True).eq("is_saved", True).limit(1).execute())
+    if not run_res.data:
+        raise HTTPException(status_code=404, detail="No live portfolio set")
+    run      = run_res.data[0]
+    holdings = run.get("portfolio") or []
+    if not holdings:
+        raise HTTPException(status_code=422, detail="Live portfolio has no holdings")
+
+    rebalanced = run.get("run_date") or (run.get("created_at") or "")[:10]
+    etf_ticker = run.get("foundational_ticker", "")
+
+    # ── Current weights: latest cron row's drifted chain, else buy-and-hold ──
+    perf = (sb.table("portfolio_performance")
+              .select("date, drifted_weights")
+              .eq("live_portfolio_id", run["id"])
+              .order("date", desc=True).limit(1).execute())
+    perf_row     = perf.data[0] if perf.data else None
+    drifted      = {w["ticker"]: float(w["weight"])
+                     for w in (perf_row.get("drifted_weights") or [])} if perf_row else {}
+
+    # ── Prices since the rebalance for every holding + the foundational ETF ───
+    key      = os.environ.get("FMP_API_KEY", "")
+    from_dt  = (_date.fromisoformat(rebalanced) - _timedelta(days=10)).isoformat()
+    to_dt    = _date.today().isoformat()
+    tickers  = list({h["ticker"] for h in holdings} | ({etf_ticker} if etf_ticker else set()))
+
+    def _series(tk):
+        try:
+            resp = _requests.get(
+                "https://financialmodelingprep.com/stable/historical-price-eod/dividend-adjusted",
+                params={"symbol": tk, "from": from_dt, "to": to_dt, "apikey": key},
+                timeout=20,
+            )
+            data = sorted((r for r in resp.json() if r.get("adjClose")),
+                          key=lambda x: x["date"])
+            if data:
+                base = [r for r in data if r["date"] <= rebalanced]
+                if base:
+                    return tk, {"baseline_date": base[-1]["date"],
+                                "baseline":  base[-1]["adjClose"],
+                                "last_date": data[-1]["date"],
+                                "last":      data[-1]["adjClose"]}
+        except Exception as exc:
+            print(f"[live-portfolio] price fetch failed for {tk}: {exc}")
+        return tk, None
+
+    series: dict = {}
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        for f in as_completed([pool.submit(_series, tk) for tk in tickers]):
+            tk, s = f.result()
+            if s:
+                series[tk] = s
+
+    # ── Per-holding rows ──────────────────────────────────────────────────────
+    def _ret(tk):
+        s = series.get(tk)
+        if not s:
+            return None
+        return s["last"] / s["baseline"] - 1
+
+    rows = []
+    for h in holdings:
+        tk = h["ticker"]
+        r  = _ret(tk)
+        # Buy-and-hold drifted weight; prefer the cron's daily chain when present
+        bh_w = h["weight"] * (1 + r) if r is not None else None
+        cur_w = drifted.get(tk, bh_w if bh_w is not None else None)
+        rows.append({
+            "ticker":         tk,
+            "name":           h.get("name", ""),
+            "sector":         h.get("sector", ""),
+            "target_weight":  float(h.get("weight") or 0),
+            "current_weight": round(cur_w, 6) if cur_w is not None else None,
+            "return_pct":     round(r * 100, 3) if r is not None else None,
+        })
+
+    priced = [r for r in rows if r["current_weight"] is not None]
+    if priced:
+        total_w = sum(r["current_weight"] for r in priced)
+        for r in priced:
+            if total_w:
+                r["current_weight"] = round(r["current_weight"] / total_w, 6)
+            r["drift_pp"] = round((r["current_weight"] - r["target_weight"]) * 100, 3)
+    for r in rows:
+        r.setdefault("drift_pp", None)
+
+    rows.sort(key=lambda x: -x["target_weight"])
+
+    # ── Portfolio and ETF P&L since the rebalance (target-weighted) ───────────
+    port_ret = sum(r["target_weight"] * (r["return_pct"] or 0) / 100
+                   for r in rows) if rows else None
+    etf_ret  = _ret(etf_ticker) if etf_ticker else None
+
+    as_of = (perf_row or {}).get("date")
+    if not as_of:
+        as_of = max((s["last_date"] for s in series.values()), default=None)
+
+    return {
+        "portfolio_name":       run.get("name") or "Live Portfolio",
+        "portfolio_id":         run["id"],
+        "rebalanced_date":      rebalanced,
+        "as_of_date":           as_of,
+        "foundational_ticker":  etf_ticker,
+        "portfolio_return_pct": round(port_ret * 100, 3) if port_ret is not None else None,
+        "etf_return_pct":       round(etf_ret * 100, 3) if etf_ret is not None else None,
+        "active_return_pct":    (round((port_ret - etf_ret) * 100, 3)
+                                 if port_ret is not None and etf_ret is not None else None),
+        "holdings":             rows,
+    }
+
+
 @app.get("/public/factors")
 def public_factors(months: int = 14):
     """Public — no auth. Returns recent FF5+Mom monthly factor returns from cache."""

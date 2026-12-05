@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { useRouter }           from 'next/navigation'
+import Link                    from 'next/link'
 import { isAuthenticated }     from '@/lib/auth'
 import LandingLayout           from '@/components/layout/LandingLayout'
 import PerformanceChart        from '@/components/notes/PerformanceChart'
@@ -460,7 +461,15 @@ export default function NotesPage() {
   return (
     <LandingLayout>
       <div className="mb-8">
-        <h2 className="font-sans text-lg font-bold uppercase tracking-tight mb-1">Notes</h2>
+        <div className="flex items-baseline justify-between">
+          <h2 className="font-sans text-lg font-bold uppercase tracking-tight mb-1">Notes</h2>
+          <Link
+            href="/notes/portfolio"
+            className="font-sans text-[10px] uppercase tracking-widest text-gray-400 hover:text-black"
+          >
+            Live Portfolio →
+          </Link>
+        </div>
         <p className="font-sans text-xs text-gray-500 uppercase tracking-widest">
           Performance journal · Research · Commentary
         </p>
