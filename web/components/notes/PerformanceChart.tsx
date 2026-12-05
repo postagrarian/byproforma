@@ -149,6 +149,29 @@ function computeSeriesStats(data: DataPoint[], key: 'portfolio' | 'sp500' | 'etf
   return { totalReturn, vol, sharpe }
 }
 
+// Tracking error / information ratio of the portfolio vs its foundational ETF,
+// from the daily active returns implied by the two index lines, since inception.
+function computeActiveStats(data: DataPoint[]): { te: number; ir: number } | null {
+  const pts = data.filter((d): d is DataPoint & { portfolio: number; etf: number } =>
+    d.portfolio != null && d.etf != null)
+  const active: number[] = []
+  for (let i = 1; i < pts.length; i++) {
+    active.push(
+      pts[i].portfolio / pts[i - 1].portfolio - 1
+      - (pts[i].etf / pts[i - 1].etf - 1)
+    )
+  }
+  if (active.length < 2) return null
+
+  const n        = active.length
+  const mean     = active.reduce((a, b) => a + b, 0) / n
+  const variance = active.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1)
+  const te       = Math.sqrt(variance) * Math.sqrt(252) * 100
+  if (te <= 0) return null
+  const ir = (mean * 252 * 100) / te
+  return { te, ir }
+}
+
 // ── Rolling excess return / alpha vs VOO ───────────────────────────────────────
 
 interface WindowStats {
@@ -204,16 +227,17 @@ function StatsTable({ data, portfolioName, etfTicker }: Props) {
   const portStats = computeSeriesStats(data, 'portfolio')
   const spStats   = computeSeriesStats(data, 'sp500')
   const etfStats  = computeSeriesStats(data, 'etf')
+  const active    = computeActiveStats(data)
 
   if (!portStats && !spStats && !etfStats) return null
 
   const rows = [
-    { label: portfolioName,       stats: portStats, color: PALETTE.orange },
+    { label: portfolioName,       stats: portStats, color: PALETTE.orange, active },
     { label: BENCH_LABEL,         stats: spStats,   color: PALETTE.slate },
-    { label: etfTicker || 'ETF',   stats: etfStats,  color: '#9ca3af' },
+    { label: etfTicker || 'ETF',  stats: etfStats,  color: '#9ca3af' },
   ].filter(r => r.stats)
 
-  const grid = 'grid grid-cols-[minmax(0,1fr)_5rem_5rem_5rem]'
+  const grid = 'grid grid-cols-[minmax(0,1fr)_repeat(5,minmax(0,3.5rem))] sm:grid-cols-[minmax(0,1fr)_5rem_5rem_5rem_4.5rem_4rem]'
 
   return (
     <div className="border-t border-gray-100 pt-4 mt-4">
@@ -221,14 +245,14 @@ function StatsTable({ data, portfolioName, etfTicker }: Props) {
         Since Inception — Risk &amp; Return
       </p>
       <div className={grid}>
-        {['', 'Total Return', 'Vol', 'Sharpe'].map((h, i) => (
+        {['', 'Total Return', 'Vol', 'Sharpe', 'TE', 'IR'].map((h, i) => (
           <p key={h || 'blank'} className={`font-sans text-[9px] font-bold uppercase tracking-widest pb-1 ${i > 0 ? 'text-right' : ''}`}>
             {h}
           </p>
         ))}
       </div>
       <div className="border-b border-gray-100" />
-      {rows.map(({ label, stats, color }) => (
+      {rows.map(({ label, stats, color, active }) => (
         <div key={label} className={`${grid} py-1.5 border-b border-gray-50 items-baseline`}>
           <div className="flex items-baseline gap-1.5">
             <span className="inline-block w-2 h-2 rounded-full flex-shrink-0" style={{ background: color }} />
@@ -243,8 +267,29 @@ function StatsTable({ data, portfolioName, etfTicker }: Props) {
           <span className={`font-sans text-[10px] tabular-nums text-right ${signClass(stats!.sharpe)}`}>
             {fmtNum(stats!.sharpe)}
           </span>
+          {active ? (
+            <>
+              <span className="font-sans text-[10px] tabular-nums text-right text-gray-700">
+                {fmtNum(active.te)}
+              </span>
+              <span className={`font-sans text-[10px] tabular-nums text-right ${signClass(active.ir)}`}>
+                {fmtNum(active.ir)}
+              </span>
+            </>
+          ) : (
+            <>
+              <span />
+              <span />
+            </>
+          )}
         </div>
       ))}
+      {active && (
+        <p className="font-sans text-[9px] text-gray-400 mt-2 mb-0!">
+          TE / IR — tracking error and information ratio vs the foundational ETF
+          ({etfTicker || 'ETF'}), annualized from daily active returns since inception.
+        </p>
+      )}
     </div>
   )
 }
@@ -253,7 +298,7 @@ function RollingTable({ data }: { data: DataPoint[] }) {
   const rows = computeWindows(data)
   if (!rows.length) return null
 
-  const grid = 'grid grid-cols-[minmax(0,1fr)_4.5rem_4.5rem_4.5rem_4.5rem_3.5rem]'
+  const grid = 'grid grid-cols-[minmax(0,1fr)_repeat(5,minmax(0,3.6rem))] sm:grid-cols-[minmax(0,1fr)_4.5rem_4.5rem_4.5rem_4.5rem_3.5rem]'
   const cell = 'font-sans text-[10px] tabular-nums text-right'
 
   return (
