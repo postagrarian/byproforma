@@ -20,3 +20,6 @@ web/out/
 cache/
 .vercel
 .env*
+api/data/mandy.db
+api/data/mandy.db-*
+api/data/mandy_cache/

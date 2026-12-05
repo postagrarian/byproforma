@@ -176,3 +176,123 @@ create table if not exists model_portfolios (
   created_at       timestamptz default now(),
   updated_at       timestamptz default now()
 );
+
+-- ── Mandy: OCIO Competitive Intelligence Database ────────────────────────────
+
+-- Master registry of US institutional prospects ($250M-$5B AUM)
+create table if not exists mandy_institutions (
+  id                text primary key,     -- canonical key e.g. 'ein:042104021', 'ppd:123', 'cik:0001234567', 'dol:123456789:001'
+  name              text not null,
+  normalized_name   text not null,
+  segment           text not null,        -- 'endowment_foundation' | 'public_db' | 'private_db' | 'insurance'
+  sub_segment       text,                 -- e.g. 'university_endowment', 'private_foundation', 'hospital_health_system', 'municipal_db', 'corporate_db', 'pc_insurer'
+  ein               text,
+  cik               text,
+  dol_plan_num      text,
+  ppd_id            text,
+  city              text,
+  state             text,
+  website           text,
+  aum_usd           double precision,     -- latest total/plan/invested assets in USD
+  aum_as_of_year    int,
+  opportunity_score float8 default 0,
+  score_breakdown   jsonb default '[]'::jsonb,
+  enrichment_status text default 'discovered', -- 'discovered' | 'filing_extracted' | 'enriched'
+  source_name       text,
+  source_url        text,
+  raw_meta          jsonb default '{}'::jsonb,
+  last_enriched_at  timestamptz,
+  created_at        timestamptz default now(),
+  updated_at        timestamptz default now()
+);
+
+create index if not exists idx_mandy_inst_segment_aum
+  on mandy_institutions (segment, aum_usd desc);
+create index if not exists idx_mandy_inst_state
+  on mandy_institutions (state);
+create index if not exists idx_mandy_inst_score
+  on mandy_institutions (opportunity_score desc);
+
+-- Deep competitive intelligence profile (1:1 with institution)
+create table if not exists mandy_intel_profiles (
+  institution_id      text primary key references mandy_institutions(id) on delete cascade,
+  current_ocio        text,
+  ocio_tenure_years   float8,
+  ocio_source         text,
+  investment_consultant text,
+  consultant_tenure_years float8,
+  consultant_source   text,
+  custodian           text,
+  incumbent_managers  jsonb default '[]'::jsonb,  -- [{name, role, asset_class, fee_usd, source}]
+  asset_allocation    jsonb default '{}'::jsonb,  -- {public_equity, fixed_income, private_equity, real_assets, hedge_funds, private_credit, cash_other}
+  allocation_as_of    text,
+  total_fees_usd      double precision,
+  estimated_fee_bps   float8,
+  funded_ratio_pct    float8,                     -- DB pensions
+  discount_rate_pct   float8,                     -- DB pensions
+  eroa_pct            float8,                     -- DB pensions expected return
+  return_1yr_pct      float8,
+  return_5yr_pct      float8,
+  return_10yr_pct     float8,
+  spending_rate_pct   float8,                     -- Endowments & foundations
+  net_inv_yield_pct   float8,                     -- Insurance general account
+  active_rfp          boolean default false,
+  dossier_summary     text,
+  citations           jsonb default '[]'::jsonb,  -- [{field, source, url, as_of, confidence}]
+  updated_at          timestamptz default now()
+);
+
+-- Timestamped RFP, hire, termination, CIO change & filing events
+create table if not exists mandy_mandate_events (
+  id                  text primary key,           -- deterministic hash of (institution_id, event_type, headline, published_date)
+  institution_id      text references mandy_institutions(id) on delete set null,
+  institution_name    text,
+  event_type          text not null,              -- 'rfp' | 'ocio_hire' | 'consultant_hire' | 'manager_hire' | 'termination' | 'cio_change' | 'mandate_review' | 'news'
+  headline            text not null,
+  snippet             text,
+  source_publication  text,                       -- e.g. 'Pensions & Investments', 'Chief Investment Officer', 'IRS Form 990'
+  source_url          text,
+  published_date      text,
+  entities_mentioned  jsonb default '[]'::jsonb,  -- matched OCIOs / consultants / managers
+  mandate_size_usd    double precision,
+  confidence          float8 default 0.7,
+  created_at          timestamptz default now()
+);
+
+create index if not exists idx_mandy_events_inst
+  on mandy_mandate_events (institution_id, published_date desc);
+create index if not exists idx_mandy_events_type_date
+  on mandy_mandate_events (event_type, published_date desc);
+
+-- CIO, Treasurer, CFO & Investment Committee contacts
+create table if not exists mandy_contacts (
+  id                  text primary key,           -- deterministic hash of (institution_id, normalized_name, title)
+  institution_id      text not null references mandy_institutions(id) on delete cascade,
+  full_name           text not null,
+  title               text not null,
+  role_category       text,                       -- 'cio' | 'investment_staff' | 'cfo_treasurer' | 'investment_committee' | 'board_trustee'
+  compensation_usd    double precision,           -- when disclosed on Form 990 Part VII
+  email               text,
+  linkedin_url        text,
+  source_name         text,
+  source_url          text,
+  as_of_year          int,
+  updated_at          timestamptz default now()
+);
+
+create index if not exists idx_mandy_contacts_inst
+  on mandy_contacts (institution_id);
+
+-- Multi-agent pipeline execution log
+create table if not exists mandy_agent_runs (
+  id                  text primary key,
+  agent_name          text not null,
+  stage               text not null,              -- 'scout' | 'filing' | 'web_intel' | 'synthesis' | 'market_sweep'
+  status              text not null,              -- 'running' | 'completed' | 'failed'
+  params              jsonb default '{}'::jsonb,
+  items_processed     int default 0,
+  items_upserted      int default 0,
+  error_message       text,
+  started_at          timestamptz default now(),
+  finished_at         timestamptz
+);

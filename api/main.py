@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 import asyncio, os
 from dotenv import load_dotenv
 
-from routers import etf, portfolio, cron, tilt, rebalance, model
+from routers import etf, portfolio, cron, tilt, rebalance, model, mandy
 
 load_dotenv()
 
@@ -27,6 +27,7 @@ app.include_router(cron.router,      prefix="/cron",       tags=["cron"])
 app.include_router(tilt.router,      prefix="/tilt",       tags=["tilt"])
 app.include_router(rebalance.router, prefix="/rebalance",   tags=["rebalance"])
 app.include_router(model.router,     prefix="/model",       tags=["model"])
+app.include_router(mandy.router,     prefix="/mandy",       tags=["mandy"])
 
 
 @app.get("/health")

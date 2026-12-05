@@ -9,3 +9,4 @@ scipy>=1.13
 supabase>=2.5
 pyarrow>=15.0
 python-dotenv>=1.0
+pypdf>=4.0
