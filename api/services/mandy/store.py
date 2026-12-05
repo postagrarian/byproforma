@@ -458,7 +458,43 @@ class MandyStore:
         offset: int = 0,
     ) -> Tuple[List[Dict[str, Any]], int]:
         if self.backend == "supabase":
-            # Fetch joined view via two lightweight calls for Supabase
+            # Support provider/RFP filtering across mandy_intel_profiles with full parity
+            matched_profile_ids: Optional[set] = None
+            if ocio or consultant or has_rfp is True:
+                all_profs = self._sb_select_all(
+                    "mandy_intel_profiles",
+                    "institution_id, current_ocio, investment_consultant, custodian, incumbent_managers, active_rfp",
+                )
+                matched_profile_ids = set()
+                for p in all_profs:
+                    if ocio and ocio.lower() not in (p.get("current_ocio") or "").lower():
+                        continue
+                    if consultant and consultant.lower() not in (p.get("investment_consultant") or "").lower():
+                        continue
+                    if has_rfp is True and not p.get("active_rfp"):
+                        continue
+                    matched_profile_ids.add(p["institution_id"])
+                if not matched_profile_ids:
+                    return [], 0
+
+            # If free-text q is set, check both institution names AND enriched provider rosters
+            q_profile_ids: List[str] = []
+            if q:
+                ql = q.lower()
+                all_profs = self._sb_select_all(
+                    "mandy_intel_profiles",
+                    "institution_id, current_ocio, investment_consultant, custodian, incumbent_managers",
+                )
+                for p in all_profs:
+                    blob = " ".join([
+                        p.get("current_ocio") or "",
+                        p.get("investment_consultant") or "",
+                        p.get("custodian") or "",
+                        json.dumps(p.get("incumbent_managers") or []),
+                    ]).lower()
+                    if ql in blob:
+                        q_profile_ids.append(p["institution_id"])
+
             query = self._sb.table("mandy_institutions").select("*", count="exact")
             if segment:
                 query = query.eq("segment", segment)
@@ -472,10 +508,24 @@ class MandyStore:
                 query = query.lte("aum_usd", max_aum)
             if enrichment_status:
                 query = query.eq("enrichment_status", enrichment_status)
+            if matched_profile_ids is not None:
+                query = query.in_("id", list(matched_profile_ids))
             if q:
-                query = query.ilike("name", f"%{q}%")
-            sort_col, desc = ("opportunity_score", True) if sort_by == "score_desc" else ("aum_usd", True)
-            res = query.order(sort_col, desc=desc).range(offset, offset + limit - 1).execute()
+                if q_profile_ids:
+                    safe_q = q.replace(",", " ")
+                    ids_csv = ",".join(q_profile_ids[:200])
+                    query = query.or_(f"name.ilike.%{safe_q}%,id.in.({ids_csv})")
+                else:
+                    query = query.ilike("name", f"%{q}%")
+            if sort_by == "score_desc":
+                query = query.order("opportunity_score", desc=True).order("aum_usd", desc=True)
+            elif sort_by == "name_asc":
+                query = query.order("name", desc=False)
+            elif sort_by == "aum_asc":
+                query = query.order("aum_usd", desc=False)
+            else:
+                query = query.order("aum_usd", desc=True)
+            res = query.range(offset, offset + limit - 1).execute()
             items = res.data or []
             ids = [x["id"] for x in items]
             profs = {}
@@ -586,11 +636,25 @@ class MandyStore:
             ).fetchall()
             return [self._decode_row("mandy_agent_runs", dict(r)) for r in rows]
 
+    def _sb_select_all(self, table: str, columns: str, page_size: int = 1000) -> List[Dict[str, Any]]:
+        """Paginate Supabase PostgREST selects past the default 1,000-row API cap."""
+        out: List[Dict[str, Any]] = []
+        start = 0
+        while True:
+            res = self._sb.table(table).select(columns).range(start, start + page_size - 1).execute()
+            batch = res.data or []
+            out.extend(batch)
+            if len(batch) < page_size:
+                break
+            start += page_size
+        return out
+
     def get_summary(self) -> Dict[str, Any]:
         if self.backend == "supabase":
-            inst = self._sb.table("mandy_institutions").select("segment, aum_usd, enrichment_status").execute().data or []
-            profs = self._sb.table("mandy_intel_profiles").select("current_ocio, investment_consultant, active_rfp").execute().data or []
-            events = self._sb.table("mandy_mandate_events").select("event_type").execute().data or []
+            inst = self._sb_select_all("mandy_institutions", "segment, aum_usd, enrichment_status")
+            profs = self._sb_select_all("mandy_intel_profiles", "current_ocio, investment_consultant, active_rfp")
+            events = self._sb_select_all("mandy_mandate_events", "event_type")
+            contacts = self._sb_select_all("mandy_contacts", "id")
             by_seg: Dict[str, Dict[str, Any]] = {}
             for r in inst:
                 s = r["segment"]
@@ -612,13 +676,14 @@ class MandyStore:
             return {
                 "backend": self.backend,
                 "total_institutions": len(inst),
-                "total_aum_usd": sum(float(r.get("aum_usd") or 0) for r in inst),
+                "total_aum_usd": round(sum(float(r.get("aum_usd") or 0) for r in inst), 2),
                 "enriched_count": sum(1 for r in inst if r.get("enrichment_status") == "enriched"),
                 "active_rfp_count": rfp_count,
                 "total_events": len(events),
+                "total_contacts": len(contacts),
                 "by_segment": by_seg,
-                "top_ocios": sorted(ocio_counts.items(), key=lambda x: -x[1])[:15],
-                "top_consultants": sorted(cons_counts.items(), key=lambda x: -x[1])[:15],
+                "top_ocios": [[k, v] for k, v in sorted(ocio_counts.items(), key=lambda x: -x[1])[:15]],
+                "top_consultants": [[k, v] for k, v in sorted(cons_counts.items(), key=lambda x: -x[1])[:15]],
             }
 
         with self._conn() as conn:
@@ -670,8 +735,8 @@ class MandyStore:
     def get_competitors(self, limit: int = 50) -> List[Dict[str, Any]]:
         """Reverse-index enriched profiles by service provider (OCIO, Consultant, Manager, Custodian)."""
         if self.backend == "supabase":
-            insts = self._sb.table("mandy_institutions").select("id, name, segment, sub_segment, state, aum_usd, opportunity_score").execute().data or []
-            profs = self._sb.table("mandy_intel_profiles").select("institution_id, current_ocio, investment_consultant, custodian, incumbent_managers, estimated_fee_bps").execute().data or []
+            insts = self._sb_select_all("mandy_institutions", "id, name, segment, sub_segment, state, aum_usd, opportunity_score")
+            profs = self._sb_select_all("mandy_intel_profiles", "institution_id, current_ocio, investment_consultant, custodian, incumbent_managers, estimated_fee_bps")
             inst_map = {r["id"]: r for r in insts}
             rows = [(inst_map[p["institution_id"]], p) for p in profs if p["institution_id"] in inst_map]
         else:
@@ -781,7 +846,7 @@ class MandyStore:
                     "SELECT id, name, normalized_name, segment, aum_usd FROM mandy_institutions ORDER BY aum_usd DESC"
                 ).fetchall()
         else:
-            rows = self._sb.table("mandy_institutions").select("id, name, normalized_name, segment, aum_usd").execute().data or []
+            rows = self._sb_select_all("mandy_institutions", "id, name, normalized_name, segment, aum_usd")
 
         generic_names = {
             "foundation", "endowment", "retirement", "pension", "hospital",

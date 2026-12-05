@@ -51,7 +51,7 @@ export default function MandyWorkspace() {
   const [stateFilter, setStateFilter] = useState('')
   const [searchQ, setSearchQ] = useState('')
   const [debouncedQ, setDebouncedQ] = useState('')
-  const [enrichedOnly, setEnrichedOnly] = useState(true)
+  const [enrichedOnly, setEnrichedOnly] = useState(false)
   const [rfpOnly, setRfpOnly] = useState(false)
   const [sortBy, setSortBy] = useState<'aum_desc' | 'score_desc' | 'name_asc'>('score_desc')
   const [offset, setOffset] = useState(0)
