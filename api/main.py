@@ -315,14 +315,29 @@ def public_live_portfolio():
     rebalanced = run.get("run_date") or (run.get("created_at") or "")[:10]
     etf_ticker = run.get("foundational_ticker", "")
 
-    # ── Current weights: latest cron row's drifted chain, else buy-and-hold ──
+    # ── Current weights + realized stats: this portfolio's daily record ────────
     perf = (sb.table("portfolio_performance")
-              .select("date, drifted_weights")
+              .select("date, portfolio_return, etf_return, drifted_weights")
               .eq("live_portfolio_id", run["id"])
-              .order("date", desc=True).limit(1).execute())
-    perf_row     = perf.data[0] if perf.data else None
-    drifted      = {w["ticker"]: float(w["weight"])
-                     for w in (perf_row.get("drifted_weights") or [])} if perf_row else {}
+              .order("date", desc=True).limit(400).execute())
+    perf_rows   = perf.data or []
+    perf_row    = perf_rows[0] if perf_rows else None
+    drifted     = {w["ticker"]: float(w["weight"])
+                   for w in (perf_row.get("drifted_weights") or [])} if perf_row else {}
+
+    # Realized tracking error / information ratio vs the foundational ETF,
+    # from the recorded daily active returns since the rebalance.
+    active = [float(r["portfolio_return"]) - float(r["etf_return"])
+              for r in perf_rows
+              if r.get("portfolio_return") is not None and r.get("etf_return") is not None]
+    if len(active) >= 2:
+        mean_a = sum(active) / len(active)
+        var_a  = sum((a - mean_a) ** 2 for a in active) / (len(active) - 1)
+        te     = (var_a * 252) ** 0.5
+        ir     = (mean_a * 252) / te if te > 0 else None
+        stats_n_days = len(active)
+    else:
+        te, ir, stats_n_days = None, None, len(active)
 
     # ── Prices since the rebalance for every holding + the foundational ETF ───
     key      = os.environ.get("FMP_API_KEY", "")
@@ -411,6 +426,10 @@ def public_live_portfolio():
         "etf_return_pct":       round(etf_ret * 100, 3) if etf_ret is not None else None,
         "active_return_pct":    (round((port_ret - etf_ret) * 100, 3)
                                  if port_ret is not None and etf_ret is not None else None),
+        # Realized stats from the portfolio's own daily record since rebalance
+        "tracking_error":       round(te, 6) if te is not None else None,
+        "information_ratio":    round(ir, 4) if ir is not None else None,
+        "stats_n_days":          stats_n_days,
         "holdings":             rows,
     }
 

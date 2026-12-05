@@ -21,12 +21,16 @@ interface Holding {
 
 interface LivePortfolio {
   portfolio_name:       string
+  portfolio_id:         number
   rebalanced_date:      string
   as_of_date:           string | null
   foundational_ticker:  string
   portfolio_return_pct: number | null
   etf_return_pct:       number | null
   active_return_pct:    number | null
+  tracking_error:       number | null
+  information_ratio:    number | null
+  stats_n_days:         number | null
   holdings:             Holding[]
 }
 
@@ -59,6 +63,11 @@ function Pnl({ n }: { n: number | null }) {
   return <span className={`font-sans text-xs tabular-nums ${n < 0 ? 'text-brand-orange' : ''}`}>
     {fmtPct(n)}
   </span>
+}
+
+function fmtRatio(n: number | null) {
+  if (n == null) return '—'
+  return `${n >= 0 ? '+' : ''}${n.toFixed(2)}`
 }
 
 // ── Summary tile ──────────────────────────────────────────────────────────────
@@ -139,7 +148,7 @@ export default function LivePortfolioPage() {
         <>
           {/* Summary strip */}
           <div className="border border-gray-200 p-5 mb-8">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
               <div>
                 <p className="font-sans text-[10px] text-gray-400 uppercase tracking-widest">
                   P&L Since Rebalance
@@ -155,6 +164,14 @@ export default function LivePortfolioPage() {
               <Tile
                 label="Active Return"
                 value={fmtPct(data.active_return_pct)}
+              />
+              <Tile
+                label={`Tracking Error · ${data.stats_n_days ?? 0}d`}
+                value={data.tracking_error != null ? `${(data.tracking_error * 100).toFixed(2)}%` : '—'}
+              />
+              <Tile
+                label={`Information Ratio · ${data.stats_n_days ?? 0}d`}
+                value={fmtRatio(data.information_ratio)}
               />
               <Tile
                 label={`Holdings · As of ${data.as_of_date ? fmtDate(data.as_of_date) : '—'}`}
@@ -200,7 +217,9 @@ export default function LivePortfolioPage() {
 
           <p className="font-sans text-[10px] text-gray-400 uppercase tracking-widest mt-4">
             Current weights drift daily with price moves · P&L is total return from the last
-            close before rebalance to the latest close
+            close before rebalance to the latest close · Tracking error and information ratio
+            are annualized from the portfolio's daily active returns vs {data.foundational_ticker}{' '}
+            since rebalance
           </p>
         </>
       )}
