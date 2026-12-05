@@ -422,6 +422,8 @@ def public_live_portfolio():
         "rebalanced_date":      rebalanced,
         "as_of_date":           as_of,
         "foundational_ticker":  etf_ticker,
+        "foundational_slot":    run.get("foundational_slot"),
+        "optimization_mode":    run.get("optimization_mode") or "",
         "portfolio_return_pct": round(port_ret * 100, 3) if port_ret is not None else None,
         "etf_return_pct":       round(etf_ret * 100, 3) if etf_ret is not None else None,
         "active_return_pct":    (round((port_ret - etf_ret) * 100, 3)
@@ -430,6 +432,8 @@ def public_live_portfolio():
         "tracking_error":       round(te, 6) if te is not None else None,
         "information_ratio":    round(ir, 4) if ir is not None else None,
         "stats_n_days":          stats_n_days,
+        # Rebalance wizard inputs: the run's factor profile
+        "factor_loadings":        run.get("factor_loadings") or [],
         "holdings":             rows,
     }
 

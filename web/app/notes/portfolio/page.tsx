@@ -4,6 +4,8 @@ import { useRouter }           from 'next/navigation'
 import Link                    from 'next/link'
 import { isAuthenticated }      from '@/lib/auth'
 import LandingLayout           from '@/components/layout/LandingLayout'
+import ActiveTiltWizard        from '@/components/rebalance/ActiveTiltWizard'
+import { SavedTilt, FactorLoading } from '@/types'
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 
@@ -25,12 +27,15 @@ interface LivePortfolio {
   rebalanced_date:      string
   as_of_date:           string | null
   foundational_ticker:  string
+  foundational_slot:    number | null
+  optimization_mode:    string
   portfolio_return_pct: number | null
   etf_return_pct:       number | null
   active_return_pct:    number | null
   tracking_error:       number | null
   information_ratio:    number | null
   stats_n_days:         number | null
+  factor_loadings:      FactorLoading[]
   holdings:             Holding[]
 }
 
@@ -90,6 +95,7 @@ export default function LivePortfolioPage() {
   const [data, setData]         = useState<LivePortfolio | null>(null)
   const [loading, setLoading]   = useState(true)
   const [error, setError]       = useState<string | null>(null)
+  const [showRebalance, setShowRebalance] = useState(false)
 
   useEffect(() => {
     if (!isAuthenticated()) { router.replace('/'); return }
@@ -112,6 +118,23 @@ export default function LivePortfolioPage() {
     }
   }
 
+  const liveTilt: SavedTilt | null = data ? {
+    id:                 data.portfolio_id,
+    name:               data.portfolio_name,
+    isLive:             true,
+    runDate:            data.rebalanced_date,
+    foundationalSlot:   data.foundational_slot ?? 0,
+    foundationalTicker: data.foundational_ticker,
+    optimizationMode:   data.optimization_mode,
+    sectorWeights:      [],
+    factorLoadings:     data.factor_loadings,
+    portfolio:          [],
+    factorRmse:         0,
+    maxSectorDiff:      0,
+    etfR2:              null,
+    portfolioR2:        null,
+  } : null
+
   const cols = 'grid grid-cols-[4rem_4rem_3.5rem_4.5rem] sm:grid-cols-[minmax(0,5rem)_minmax(0,1fr)_minmax(0,8rem)_4rem_4rem_4rem_5rem]'
 
   return (
@@ -126,12 +149,22 @@ export default function LivePortfolioPage() {
               : 'Target vs current weights · P&L since rebalance'}
           </p>
         </div>
-        <Link
-          href="/notes"
-          className="font-sans text-[10px] uppercase tracking-widest text-gray-400 hover:text-black"
-        >
-          ← Notes
-        </Link>
+        <div className="flex items-center gap-4">
+          <button
+            onClick={() => setShowRebalance(true)}
+            disabled={!liveTilt}
+            className="border border-black px-4 py-1.5 font-sans text-[10px] uppercase tracking-widest
+                       bg-black text-white hover:bg-gray-800 disabled:opacity-40"
+          >
+            Rebalance
+          </button>
+          <Link
+            href="/notes"
+            className="font-sans text-[10px] uppercase tracking-widest text-gray-400 hover:text-black"
+          >
+            ← Notes
+          </Link>
+        </div>
       </div>
 
       {loading && (
@@ -222,6 +255,14 @@ export default function LivePortfolioPage() {
             since rebalance
           </p>
         </>
+      )}
+
+      {showRebalance && liveTilt && (
+        <ActiveTiltWizard
+          tilt={liveTilt}
+          onClose={() => setShowRebalance(false)}
+          onCommitted={() => { setLoading(true); load() }}
+        />
       )}
     </LandingLayout>
   )
