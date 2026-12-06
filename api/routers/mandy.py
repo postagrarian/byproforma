@@ -105,6 +105,17 @@ def list_mandy_competitors(limit: int = Query(60, ge=1, le=200)):
     return _store().get_competitors(limit=limit)
 
 
+@router.get("/insights")
+def list_mandy_insights(
+    category: Optional[str] = None,
+    severity: Optional[str] = None,
+    segment: Optional[str] = None,
+    limit: int = Query(120, ge=1, le=300),
+):
+    """Cross-sectional peer benchmarks and actionable multi-year insights (performance, fees, churn, tenure, funding)."""
+    return _store().get_insights(category=category, severity=severity, segment=segment, limit=limit)
+
+
 @router.get("/runs")
 def list_mandy_runs(limit: int = Query(30, ge=1, le=100)):
     """Multi-agent execution log."""

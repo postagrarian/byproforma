@@ -236,11 +236,19 @@ create table if not exists mandy_intel_profiles (
   return_10yr_pct     float8,
   spending_rate_pct   float8,                     -- Endowments & foundations
   net_inv_yield_pct   float8,                     -- Insurance general account
-  active_rfp          boolean default false,
-  dossier_summary     text,
-  citations           jsonb default '[]'::jsonb,  -- [{field, source, url, as_of, confidence}]
-  updated_at          timestamptz default now()
+  active_rfp              boolean default false,
+  dossier_summary         text,
+  citations               jsonb default '[]'::jsonb,  -- [{field, source, url, as_of, confidence}]
+  historical_filings      jsonb default '[]'::jsonb,  -- [{year, aum_usd, return_pct, funded_ratio_pct, fee_usd, fee_bps, ocio, consultant, managers, ...}]
+  insights                jsonb default '[]'::jsonb,  -- [{id, category, severity, headline, detail, metric_value, peer_median, delta}]
+  peer_benchmarks         jsonb default '{}'::jsonb,  -- peer cohort medians for this institution's segment
+  updated_at              timestamptz default now()
 );
+
+-- Additive upgrade columns for existing mandy_intel_profiles deployments
+alter table mandy_intel_profiles add column if not exists historical_filings jsonb default '[]'::jsonb;
+alter table mandy_intel_profiles add column if not exists insights           jsonb default '[]'::jsonb;
+alter table mandy_intel_profiles add column if not exists peer_benchmarks    jsonb default '{}'::jsonb;
 
 -- Timestamped RFP, hire, termination, CIO change & filing events
 create table if not exists mandy_mandate_events (

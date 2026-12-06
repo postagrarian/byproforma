@@ -177,18 +177,51 @@ def extract_allocation_from_prose(text: str) -> Dict[str, float]:
     return {}
 
 
+def _merge_history_year(
+    history: List[Dict[str, Any]],
+    year: int,
+    updates: Dict[str, Any],
+) -> None:
+    """Upsert/merge a single filing year into profile.historical_filings (sorted asc)."""
+    if not year or year < 2000 or year > 2030:
+        return
+    target = next((h for h in history if int(h.get("year") or 0) == int(year)), None)
+    if target is None:
+        target = {"year": int(year)}
+        history.append(target)
+    for k, v in updates.items():
+        if v is None:
+            continue
+        if k == "managers" and isinstance(v, list):
+            existing = list(target.get("managers") or [])
+            for m in v:
+                if m and m not in existing:
+                    existing.append(m)
+            if existing:
+                target["managers"] = existing
+        elif k not in target or target[k] is None:
+            target[k] = v
+        elif k in ("return_pct", "funded_ratio_pct", "fee_bps", "fee_usd", "ocio", "consultant"):
+            # Allow higher-precision XML/DOL/PPD values to populate
+            target[k] = v
+    history.sort(key=lambda x: int(x.get("year") or 0))
+
+
 class FilingExtractorAgent(BaseAgent):
     """
-    Stage 2 Agent #5 — Deterministic Public Filing Parser.
+    Stage 2 Agent #5 — Deep Multi-Year Deterministic Public Filing Parser.
 
-    Extracts verified OCIO/consultant/manager names, fees, asset allocation, funding ratios,
-    and key officers from primary filings:
-      - E&F & Nonprofit Insurers: ProPublica API v2 + IRS Form 990 AND 990-PF XML
-        (Part VII/VIII contractors & fees, Sch D, Part II 990-PF FMV asset breakdown, Part X)
-      - Public DB Pensions: Boston College CRR Public Plans Data (full investment & fee fields)
-      - Private DB Pensions: DOL Form 5500 Schedule C (+ Federal Service Codes + Indirect Comp)
-        + Schedule H + Schedule SB + SEC EDGAR 10-K XBRL + 10-K Pension Footnote HTML
-      - Public Insurers: SEC EDGAR 10-K XBRL Company Facts + 10-K Investments Footnote HTML
+    Extracts verified current AND multi-year historical (3-10 yrs) AUM, returns, fees,
+    funding ratios, asset allocations, and OCIO/consultant/manager rosters:
+      - E&F & Nonprofit Insurers: ProPublica multi-year API (6 yrs) + IRS Form 990/990-PF XML
+        (5-year Schedule D Part V endowment performance + multi-year Part VII/VIII contractor
+        history across 2022-2025 for provider switches & tenure)
+      - Public DB Pensions: Boston College CRR Public Plans Data (10-year history FY2016-FY2025)
+      - Private DB Pensions: Multi-year DOL Form 5500 Schedule C (+ Federal Service Codes +
+        Indirect Comp), Schedule H (annual net return % & fees), & Schedule SB across 2022-2025
+        + 5-year SEC EDGAR 10-K XBRL pension series & multi-year 10-K footnotes (last 3 10-Ks)
+      - Public Insurers: 5-year SEC EDGAR 10-K XBRL general-account yield/mix series +
+        last 3 annual 10-K Investments footnotes
     """
 
     agent_name = "FilingExtractorAgent"
@@ -196,15 +229,19 @@ class FilingExtractorAgent(BaseAgent):
 
     def __init__(self, store, http=None):
         super().__init__(store, http=http)
-        self._irs_xml_index: Optional[Dict[str, Tuple[int, str, str]]] = None
+        self._irs_xml_index_multi: Optional[Dict[str, List[Tuple[int, str, str]]]] = None
         self._dol_sch_c_cache: Dict[int, Dict[str, List[Dict[str, Any]]]] = {}
+        self._ppd_bulk_cache: Optional[Dict[str, List[Dict[str, Any]]]] = None
 
-    # ── 1. E&F / Nonprofit Insurers: ProPublica + IRS Form 990 & 990-PF XML ──
+    # ── 1. E&F / Nonprofit Insurers: Multi-Year ProPublica + IRS 990/990-PF XML ─
 
-    def _load_irs_xml_index(self, years: Tuple[int, ...] = (2025, 2024)) -> Dict[str, Tuple[int, str, str]]:
-        if self._irs_xml_index is not None:
-            return self._irs_xml_index
-        idx: Dict[str, Tuple[int, str, str]] = {}
+    def _load_irs_xml_index_multi(
+        self, years: Tuple[int, ...] = (2025, 2024, 2023, 2022)
+    ) -> Dict[str, List[Tuple[int, str, str]]]:
+        """Map EIN -> list of (filing_year, zip_batch_id, object_id) newest-first."""
+        if self._irs_xml_index_multi is not None:
+            return self._irs_xml_index_multi
+        idx: Dict[str, List[Tuple[int, str, str]]] = {}
         for yr in years:
             cache_path = CACHE_DIR / f"irs_990_index_{yr}.csv"
             if not cache_path.exists():
@@ -220,27 +257,28 @@ class FilingExtractorAgent(BaseAgent):
                 tmp.replace(cache_path)
             if not cache_path.exists():
                 continue
+            seen_yr: Set[str] = set()
             with cache_path.open("r", encoding="utf-8", errors="replace", newline="") as f:
                 rdr = csv.DictReader(f)
                 for row in rdr:
                     ein = (row.get("EIN") or "").strip().zfill(9)
                     oid = (row.get("OBJECT_ID") or "").strip()
                     batch = (row.get("XML_BATCH_ID") or "").strip()
-                    if ein and oid and batch and ein not in idx:
-                        idx[ein] = (yr, batch, oid)
-        self._irs_xml_index = idx
+                    if ein and oid and batch and ein not in seen_yr:
+                        seen_yr.add(ein)
+                        idx.setdefault(ein, []).append((yr, batch, oid))
+        self._irs_xml_index_multi = idx
         return idx
 
-    def _fetch_irs_990_xml(self, ein: str) -> Optional[Tuple[bytes, int, str]]:
-        xml_cache = CACHE_DIR / "xml_990" / f"{ein}.xml"
-        if xml_cache.exists():
-            return xml_cache.read_bytes(), 2025, f"https://apps.irs.gov/pub/epostcard/990/xml/ ({ein})"
+    def _load_irs_xml_index(self, years: Tuple[int, ...] = (2025, 2024)) -> Dict[str, Tuple[int, str, str]]:
+        multi = self._load_irs_xml_index_multi(years=years)
+        return {ein: entries[0] for ein, entries in multi.items() if entries}
 
-        idx = self._load_irs_xml_index()
-        entry = idx.get(ein)
-        if not entry:
-            return None
-        yr, batch, oid = entry
+    def _fetch_irs_990_xml_entry(self, ein: str, yr: int, batch: str, oid: str) -> Optional[Tuple[bytes, int, str]]:
+        xml_cache = CACHE_DIR / "xml_990" / f"{ein}_{yr}_{oid}.xml"
+        if xml_cache.exists():
+            return xml_cache.read_bytes(), yr, f"https://apps.irs.gov/pub/epostcard/990/xml/{yr}/{batch}.zip#{oid}_public.xml"
+
         batch_zip = CACHE_DIR / "xml_batches" / f"{batch}.zip"
         batch_zip.parent.mkdir(parents=True, exist_ok=True)
         if not batch_zip.exists():
@@ -269,6 +307,24 @@ class FilingExtractorAgent(BaseAgent):
         except Exception:
             return None
 
+    def _fetch_irs_990_xml(self, ein: str) -> Optional[Tuple[bytes, int, str]]:
+        multi = self._load_irs_xml_index_multi()
+        entries = multi.get(ein)
+        if not entries:
+            return None
+        return self._fetch_irs_990_xml_entry(ein, *entries[0])
+
+    def _fetch_irs_990_xml_history(self, ein: str, max_years: int = 3) -> List[Tuple[bytes, int, str]]:
+        """Fetch up to `max_years` historical 990/990-PF XMLs for an EIN (newest first)."""
+        multi = self._load_irs_xml_index_multi()
+        entries = (multi.get(ein) or [])[:max_years]
+        results: List[Tuple[bytes, int, str]] = []
+        for yr, batch, oid in entries:
+            res = self._fetch_irs_990_xml_entry(ein, yr, batch, oid)
+            if res:
+                results.append(res)
+        return results
+
     def _parse_990_xml(
         self,
         inst: Dict[str, Any],
@@ -276,8 +332,14 @@ class FilingExtractorAgent(BaseAgent):
         xml_url: str,
         profile: IntelProfileRecord,
         contacts: List[ContactRecord],
+        is_latest: bool = True,
     ) -> None:
-        """Parses BOTH IRS Form 990 and IRS Form 990-PF XML returns."""
+        """
+        Parses BOTH IRS Form 990 and IRS Form 990-PF XML returns.
+        When `is_latest=True`, populates current profile fields + 5-year Schedule D endowment table.
+        For all years (latest & historical), records per-year provider roster, fees & returns
+        into `profile.historical_filings` for switch/churn & tenure analysis.
+        """
         try:
             root = ET.fromstring(xml_bytes)
         except Exception:
@@ -287,15 +349,20 @@ class FilingExtractorAgent(BaseAgent):
         form_label = "IRS Form 990-PF" if is_990pf else "IRS Form 990"
         tax_yr = _safe_int(_find_text(root, "TaxYr")) or inst.get("aum_as_of_year")
 
-        # 1) Website URL
-        web = _find_text(root, "WebsiteAddressTxt")
-        if web and web.upper() not in ("N/A", "NONE") and not inst.get("website"):
-            if not web.startswith("http"):
-                web = f"https://{web.lower()}"
-            inst["website"] = web
+        # 1) Website URL (latest only)
+        if is_latest:
+            web = _find_text(root, "WebsiteAddressTxt")
+            if web and web.upper() not in ("N/A", "NONE") and not inst.get("website"):
+                if not web.startswith("http"):
+                    web = f"https://{web.lower()}"
+                inst["website"] = web
 
         # 2) Highest-Paid Independent Contractors (990 Part VII Sec B + 990-PF Part VIII)
         inv_fees_total = 0.0
+        yr_ocio: Optional[str] = None
+        yr_cons: Optional[str] = None
+        yr_mgrs: List[str] = []
+
         for el in root.iter():
             tag = _strip_ns(el.tag)
             if tag in (
@@ -318,33 +385,41 @@ class FilingExtractorAgent(BaseAgent):
                 if comp:
                     inv_fees_total += comp
 
-                if role == "ocio" and not profile.current_ocio:
-                    profile.current_ocio = canon
-                    profile.ocio_source = f"{form_label} Contractors ({tax_yr})"
-                elif role == "consultant" and not profile.investment_consultant:
-                    profile.investment_consultant = canon
-                    profile.consultant_source = f"{form_label} Contractors ({tax_yr})"
-                elif role == "custodian" and not profile.custodian:
-                    profile.custodian = canon
+                if role == "ocio" and not yr_ocio:
+                    yr_ocio = canon
+                elif role == "consultant" and not yr_cons:
+                    yr_cons = canon
+                if role != "custodian" and canon not in yr_mgrs:
+                    yr_mgrs.append(canon)
 
-                profile.incumbent_managers.append({
-                    "name": canon,
-                    "raw_name": clean_org_name(vendor),
-                    "role": role,
-                    "service_desc": service,
-                    "fee_usd": comp,
-                    "source": f"{form_label} ({tax_yr})",
-                })
-                profile.citations.append({
-                    "field": f"contractor:{role}",
-                    "value": f"{canon} (${comp:,.0f})" if comp else canon,
-                    "source": f"{form_label} ({tax_yr})",
-                    "url": xml_url,
-                    "confidence": 0.96,
-                })
+                if is_latest:
+                    if role == "ocio" and not profile.current_ocio:
+                        profile.current_ocio = canon
+                        profile.ocio_source = f"{form_label} Contractors ({tax_yr})"
+                    elif role == "consultant" and not profile.investment_consultant:
+                        profile.investment_consultant = canon
+                        profile.consultant_source = f"{form_label} Contractors ({tax_yr})"
+                    elif role == "custodian" and not profile.custodian:
+                        profile.custodian = canon
 
-            # 3) Officers / Key Employees (990 Part VII Sec A + 990-PF Part VIII)
-            elif tag in ("Form990PartVIISectionAGrp", "OfficerDirTrstKeyEmplGrp"):
+                    profile.incumbent_managers.append({
+                        "name": canon,
+                        "raw_name": clean_org_name(vendor),
+                        "role": role,
+                        "service_desc": service,
+                        "fee_usd": comp,
+                        "source": f"{form_label} ({tax_yr})",
+                    })
+                    profile.citations.append({
+                        "field": f"contractor:{role}",
+                        "value": f"{canon} (${comp:,.0f})" if comp else canon,
+                        "source": f"{form_label} ({tax_yr})",
+                        "url": xml_url,
+                        "confidence": 0.96,
+                    })
+
+            # 3) Officers / Key Employees (latest only)
+            elif is_latest and tag in ("Form990PartVIISectionAGrp", "OfficerDirTrstKeyEmplGrp"):
                 person = _find_text(el, "PersonNm", "PersonFullName") or ""
                 title = _find_text(el, "TitleTxt", "Title") or ""
                 comp = _safe_float(_find_text(el, "ReportableCompFromOrgAmt", "CompensationAmt"))
@@ -363,69 +438,111 @@ class FilingExtractorAgent(BaseAgent):
                         )
                     )
 
-            # 4) Form 990 Schedule D Part V — Endowment Funds
-            elif tag == "CYEndwmtFundGrp":
+            # 4) Form 990 Schedule D Part V — ALL 5 YEARS OF ENDOWMENT HISTORY!
+            elif is_latest and tag in (
+                "CYEndwmtFundGrp",
+                "CYMinus1YrEndwmtFundGrp",
+                "CYMinus2YrEndwmtFundGrp",
+                "CYMinus3YrEndwmtFundGrp",
+                "CYMinus4YrEndwmtFundGrp",
+            ):
+                offset_map = {
+                    "CYEndwmtFundGrp": 0,
+                    "CYMinus1YrEndwmtFundGrp": 1,
+                    "CYMinus2YrEndwmtFundGrp": 2,
+                    "CYMinus3YrEndwmtFundGrp": 3,
+                    "CYMinus4YrEndwmtFundGrp": 4,
+                }
+                yr_offset = offset_map[tag]
+                endw_yr = (tax_yr - yr_offset) if tax_yr else None
                 beg = _safe_float(_find_text(el, "BeginningYearBalanceAmt"))
                 end = _safe_float(_find_text(el, "EndYearBalanceAmt"))
+                inv_earn = _safe_float(_find_text(el, "InvestmentEarningsOrLossesAmt"))
                 grants = _safe_float(_find_text(el, "GrantsOrScholarshipsAmt")) or 0.0
                 other_exp = _safe_float(_find_text(el, "OtherExpendituresAmt")) or 0.0
                 admin_exp = _safe_float(_find_text(el, "AdministrativeExpensesAmt")) or 0.0
-                if beg and beg > 0 and (grants + other_exp) > 0:
-                    profile.spending_rate_pct = round(((grants + other_exp) / beg) * 100.0, 2)
-                if admin_exp > 0 and (profile.total_fees_usd is None or admin_exp > profile.total_fees_usd):
-                    profile.total_fees_usd = admin_exp
-                if end and end > 0:
-                    profile.citations.append({
-                        "field": "endowment_balance",
-                        "value": f"${end:,.0f}",
-                        "source": f"IRS Form 990 Schedule D Part V ({tax_yr})",
-                        "url": xml_url,
-                        "confidence": 0.98,
-                    })
 
-        # 5) Form 990-PF Part II Balance Sheet — Exact FMV Asset Allocation
+                ret_pct = round((inv_earn / beg) * 100.0, 2) if (inv_earn is not None and beg and beg > 0) else None
+                sp_pct = round(((grants + other_exp) / beg) * 100.0, 2) if (beg and beg > 0 and (grants + other_exp) > 0) else None
+                fee_bps_yr = round((admin_exp / beg) * 10000.0, 1) if (admin_exp > 0 and beg and beg > 0) else None
+
+                if endw_yr:
+                    _merge_history_year(
+                        profile.historical_filings,
+                        endw_yr,
+                        {
+                            "aum_usd": end,
+                            "return_pct": ret_pct,
+                            "return_basis": "endowment_total_return",
+                            "spending_rate_pct": sp_pct,
+                            "fee_usd": admin_exp if admin_exp > 0 else None,
+                            "fee_bps": fee_bps_yr,
+                            "source": f"Form 990 Sch. D ({endw_yr})",
+                        },
+                    )
+
+                if yr_offset == 0:
+                    if sp_pct is not None:
+                        profile.spending_rate_pct = sp_pct
+                    if ret_pct is not None and profile.return_1yr_pct is None:
+                        profile.return_1yr_pct = ret_pct
+                    if admin_exp > 0 and (profile.total_fees_usd is None or admin_exp > profile.total_fees_usd):
+                        profile.total_fees_usd = admin_exp
+                    if end and end > 0:
+                        profile.citations.append({
+                            "field": "endowment_balance",
+                            "value": f"${end:,.0f} (5-yr Schedule D series extracted)",
+                            "source": f"IRS Form 990 Schedule D Part V ({tax_yr})",
+                            "url": xml_url,
+                            "confidence": 0.98,
+                        })
+
+        # 5) Balance sheet & fee extraction
+        yr_fee_usd = inv_fees_total if inv_fees_total > 0 else None
+        yr_aum = _safe_float(_find_text(root, "FMVAssetsEOYAmt", "TotalAssetsEOYAmt"))
+
         if is_990pf:
-            bs = next((el for el in root.iter() if _strip_ns(el.tag) == "Form990PFBalanceSheetsGrp"), None)
-            if bs is not None:
-                eq = _safe_float(_find_text(bs, "CorporateStockEOYFMVAmt", "CorporateStockEOYAmt")) or 0.0
-                gov = _safe_float(_find_text(bs, "USAndStateGovtObligEOYFMVAmt", "USAndStateGovtObligEOYAmt")) or 0.0
-                cbond = _safe_float(_find_text(bs, "CorporateBondsEOYFMVAmt", "CorporateBondsEOYAmt")) or 0.0
-                fi = gov + cbond
-                re_v = _safe_float(_find_text(bs, "InvestmentsLandEOYFMVAmt", "InvestmentsLandBldgEquipEOYAmt")) or 0.0
-                alts = _safe_float(_find_text(bs, "InvestmentsOtherEOYFMVAmt", "InvestmentsOtherEOYAmt")) or 0.0
-                cash = (
-                    (_safe_float(_find_text(bs, "CashEOYFMVAmt", "CashEOYAmt")) or 0.0)
-                    + (_safe_float(_find_text(bs, "SavingsAndTempCashInvstEOYFMVAmt", "SavingsAndTempCashInvstEOYAmt")) or 0.0)
-                )
-                tot_inv = eq + fi + re_v + alts + cash
-                if tot_inv > 0:
-                    alloc = {
-                        "public_equity": round(eq / tot_inv * 100.0, 1),
-                        "fixed_income": round(fi / tot_inv * 100.0, 1),
-                        "real_assets": round(re_v / tot_inv * 100.0, 1),
-                        "private_equity_alts": round(alts / tot_inv * 100.0, 1),
-                        "cash_other": round(cash / tot_inv * 100.0, 1),
-                    }
-                    profile.asset_allocation = {k: v for k, v in alloc.items() if v > 0}
-                    profile.allocation_as_of = str(tax_yr)
-                    profile.citations.append({
-                        "field": "asset_allocation",
-                        "value": f"EQ {alloc['public_equity']}%, FI {alloc['fixed_income']}%, Alts {alloc['private_equity_alts']}%, RE {alloc['real_assets']}%, Cash {alloc['cash_other']}%",
-                        "source": f"IRS Form 990-PF Part II Balance Sheet ({tax_yr})",
-                        "url": xml_url,
-                        "confidence": 0.96,
-                    })
-
             pf_inv_fees = _safe_float(_find_text(root, "OtherProfFeesNetInvstIncmAmt"))
             if pf_inv_fees and pf_inv_fees > 0:
-                profile.total_fees_usd = pf_inv_fees
-            elif inv_fees_total > 0 and not profile.total_fees_usd:
-                profile.total_fees_usd = inv_fees_total
+                yr_fee_usd = pf_inv_fees
+            if is_latest:
+                bs = next((el for el in root.iter() if _strip_ns(el.tag) == "Form990PFBalanceSheetsGrp"), None)
+                if bs is not None:
+                    eq = _safe_float(_find_text(bs, "CorporateStockEOYFMVAmt", "CorporateStockEOYAmt")) or 0.0
+                    gov = _safe_float(_find_text(bs, "USAndStateGovtObligEOYFMVAmt", "USAndStateGovtObligEOYAmt")) or 0.0
+                    cbond = _safe_float(_find_text(bs, "CorporateBondsEOYFMVAmt", "CorporateBondsEOYAmt")) or 0.0
+                    fi = gov + cbond
+                    re_v = _safe_float(_find_text(bs, "InvestmentsLandEOYFMVAmt", "InvestmentsLandBldgEquipEOYAmt")) or 0.0
+                    alts = _safe_float(_find_text(bs, "InvestmentsOtherEOYFMVAmt", "InvestmentsOtherEOYAmt")) or 0.0
+                    cash = (
+                        (_safe_float(_find_text(bs, "CashEOYFMVAmt", "CashEOYAmt")) or 0.0)
+                        + (_safe_float(_find_text(bs, "SavingsAndTempCashInvstEOYFMVAmt", "SavingsAndTempCashInvstEOYAmt")) or 0.0)
+                    )
+                    tot_inv = eq + fi + re_v + alts + cash
+                    if tot_inv > 0:
+                        alloc = {
+                            "public_equity": round(eq / tot_inv * 100.0, 1),
+                            "fixed_income": round(fi / tot_inv * 100.0, 1),
+                            "real_assets": round(re_v / tot_inv * 100.0, 1),
+                            "private_equity_alts": round(alts / tot_inv * 100.0, 1),
+                            "cash_other": round(cash / tot_inv * 100.0, 1),
+                        }
+                        profile.asset_allocation = {k: v for k, v in alloc.items() if v > 0}
+                        profile.allocation_as_of = str(tax_yr)
+                        profile.citations.append({
+                            "field": "asset_allocation",
+                            "value": f"EQ {alloc['public_equity']}%, FI {alloc['fixed_income']}%, Alts {alloc['private_equity_alts']}%, RE {alloc['real_assets']}%, Cash {alloc['cash_other']}%",
+                            "source": f"IRS Form 990-PF Part II Balance Sheet ({tax_yr})",
+                            "url": xml_url,
+                            "confidence": 0.96,
+                        })
 
-            qual_dist = _safe_float(_find_text(root, "QualifyingDistributionsAmt"))
-            fmv_nonchar = _safe_float(_find_text(root, "FMVAllOtherNoncharitableAstAmt", "NetVlNoncharitableAssetsAmt"))
-            if qual_dist and fmv_nonchar and fmv_nonchar > 0:
-                profile.spending_rate_pct = round((qual_dist / fmv_nonchar) * 100.0, 2)
+                if yr_fee_usd and yr_fee_usd > 0:
+                    profile.total_fees_usd = yr_fee_usd
+                qual_dist = _safe_float(_find_text(root, "QualifyingDistributionsAmt"))
+                fmv_nonchar = _safe_float(_find_text(root, "FMVAllOtherNoncharitableAstAmt", "NetVlNoncharitableAssetsAmt"))
+                if qual_dist and fmv_nonchar and fmv_nonchar > 0:
+                    profile.spending_rate_pct = round((qual_dist / fmv_nonchar) * 100.0, 2)
         else:
             inv_mgmt_fee = None
             for el in root.iter():
@@ -433,34 +550,53 @@ class FilingExtractorAgent(BaseAgent):
                     inv_mgmt_fee = _safe_float(_find_text(el, "TotalAmt"))
                     break
             if inv_mgmt_fee and inv_mgmt_fee > 0:
-                profile.total_fees_usd = inv_mgmt_fee
-            elif inv_fees_total > 0 and not profile.total_fees_usd:
-                profile.total_fees_usd = inv_fees_total
+                yr_fee_usd = inv_mgmt_fee
+            if is_latest:
+                if yr_fee_usd and yr_fee_usd > 0:
+                    profile.total_fees_usd = yr_fee_usd
+                pub_sec = None
+                other_sec = None
+                cash_val = 0.0
+                for el in root.iter():
+                    tag = _strip_ns(el.tag)
+                    if tag == "InvestmentsPubTradedSecGrp":
+                        pub_sec = _safe_float(_find_text(el, "EOYAmt"))
+                    elif tag == "InvestmentsOtherSecuritiesGrp":
+                        other_sec = _safe_float(_find_text(el, "EOYAmt"))
+                    elif tag in ("CashNonInterestBearingGrp", "SavingsAndTempCashInvstGrp"):
+                        cash_val += _safe_float(_find_text(el, "EOYAmt")) or 0.0
 
-            pub_sec = None
-            other_sec = None
-            cash_val = 0.0
-            for el in root.iter():
-                tag = _strip_ns(el.tag)
-                if tag == "InvestmentsPubTradedSecGrp":
-                    pub_sec = _safe_float(_find_text(el, "EOYAmt"))
-                elif tag == "InvestmentsOtherSecuritiesGrp":
-                    other_sec = _safe_float(_find_text(el, "EOYAmt"))
-                elif tag in ("CashNonInterestBearingGrp", "SavingsAndTempCashInvstGrp"):
-                    cash_val += _safe_float(_find_text(el, "EOYAmt")) or 0.0
+                inv_total = (pub_sec or 0.0) + (other_sec or 0.0) + cash_val
+                if inv_total > 0 and not profile.asset_allocation:
+                    profile.asset_allocation = {
+                        "public_securities_990": round((pub_sec or 0.0) / inv_total * 100.0, 1),
+                        "other_alternatives_990": round((other_sec or 0.0) / inv_total * 100.0, 1),
+                        "cash_other": round(cash_val / inv_total * 100.0, 1),
+                    }
+                    profile.allocation_as_of = str(tax_yr)
 
-            inv_total = (pub_sec or 0.0) + (other_sec or 0.0) + cash_val
-            if inv_total > 0 and not profile.asset_allocation:
-                profile.asset_allocation = {
-                    "public_securities_990": round((pub_sec or 0.0) / inv_total * 100.0, 1),
-                    "other_alternatives_990": round((other_sec or 0.0) / inv_total * 100.0, 1),
-                    "cash_other": round(cash_val / inv_total * 100.0, 1),
-                }
-                profile.allocation_as_of = str(tax_yr)
+        # Record this filing year's provider & fee snapshot into historical_filings
+        if tax_yr:
+            denom = yr_aum or inst.get("aum_usd") or 0.0
+            yr_bps = round((yr_fee_usd / denom) * 10000.0, 1) if (yr_fee_usd and denom > 0) else None
+            _merge_history_year(
+                profile.historical_filings,
+                tax_yr,
+                {
+                    "aum_usd": yr_aum,
+                    "fee_usd": yr_fee_usd,
+                    "fee_bps": yr_bps,
+                    "ocio": yr_ocio,
+                    "consultant": yr_cons,
+                    "managers": yr_mgrs,
+                    "source": f"{form_label} ({tax_yr})",
+                },
+            )
 
-        aum = inst.get("aum_usd") or 0.0
-        if profile.total_fees_usd and aum > 0:
-            profile.estimated_fee_bps = round((profile.total_fees_usd / aum) * 10000.0, 1)
+        if is_latest:
+            aum = inst.get("aum_usd") or 0.0
+            if profile.total_fees_usd and aum > 0:
+                profile.estimated_fee_bps = round((profile.total_fees_usd / aum) * 10000.0, 1)
 
     def _extract_ef_institution(
         self,
@@ -468,6 +604,7 @@ class FilingExtractorAgent(BaseAgent):
         profile: IntelProfileRecord,
         contacts: List[ContactRecord],
         download_990_xml: bool = True,
+        history_years: int = 3,
     ) -> None:
         ein = inst.get("ein")
         if not ein:
@@ -487,19 +624,87 @@ class FilingExtractorAgent(BaseAgent):
                 if inv_inc is not None and tot_assets and tot_assets > 0:
                     profile.citations.append({
                         "field": "propublica_990_summary",
-                        "value": f"Assets ${tot_assets:,.0f}, InvInc ${inv_inc:,.0f}",
+                        "value": f"Assets ${tot_assets:,.0f}, InvInc ${inv_inc:,.0f} ({min(len(filings), 6)} historical years)",
                         "source": f"ProPublica Nonprofit Explorer (FY{f0.get('tax_prd_yr')})",
                         "url": f"https://projects.propublica.org/nonprofits/organizations/{ein}",
                         "confidence": 0.95,
                     })
+                # Populate multi-year ProPublica asset history (up to 6 yrs; note Form 990
+                # invstmntinc excludes unrealized gains and totassetsend includes operating
+                # property for hospitals, so we store realized_yield_pct separately rather
+                # than mislabelling it as total endowment return_pct).
+                for frow in filings[:6]:
+                    yr = _safe_int(frow.get("tax_prd_yr"))
+                    a = _safe_float(frow.get("totassetsend"))
+                    ii = _safe_float(frow.get("invstmntinc")) or 0.0
+                    ng = _safe_float(frow.get("netgnls")) or 0.0
+                    if yr and a and a > 0:
+                        realized_yld = round(((ii + ng) / a) * 100.0, 2) if (ii != 0 or ng != 0) else None
+                        _merge_history_year(
+                            profile.historical_filings,
+                            yr,
+                            {
+                                "aum_usd": a,
+                                "realized_yield_pct": realized_yld if (realized_yld is not None and -40 < realized_yld < 60) else None,
+                                "source": f"ProPublica 990 (FY{yr})",
+                            },
+                        )
 
         if download_990_xml:
-            xml_res = self._fetch_irs_990_xml(ein)
-            if xml_res:
-                xml_bytes, _yr, xml_url = xml_res
-                self._parse_990_xml(inst, xml_bytes, xml_url, profile, contacts)
+            xml_list = self._fetch_irs_990_xml_history(ein, max_years=history_years)
+            for idx_x, (xml_bytes, _yr, xml_url) in enumerate(xml_list):
+                self._parse_990_xml(inst, xml_bytes, xml_url, profile, contacts, is_latest=(idx_x == 0))
 
-    # ── 2. Public DB Pensions: Public Plans Data Full Profile ────────────────
+    # ── 2. Public DB Pensions: 10-Year Public Plans Data Full Profile ────────
+
+    def _load_ppd_10yr_cache(self) -> Dict[str, List[Dict[str, Any]]]:
+        """Lazy-fetch 10-year PPD history (FY2016-FY2025) once per batch if raw_meta lacks ppd_history."""
+        if self._ppd_bulk_cache is not None:
+            return self._ppd_bulk_cache
+        url = "https://publicplansdata.org/api/"
+        params = {
+            "q": "QVariables",
+            "variables": "PlanName,fy,MktAssets_net,ActFundedRatio_GASB,InvestmentReturn_1yr,InvestmentReturnAssumption_GASB,InvestmentConsultantName,EQTotal_Fee,FITotal_Fee,PETotal_Fee,AltMiscTotal_Fee,CashTotal_Fee",
+            "filterfystart": "2016",
+            "filterfyend": "2025",
+            "format": "json",
+        }
+        cache: Dict[str, Dict[int, Dict[str, Any]]] = {}
+        try:
+            resp = self.http.get(url, params=params, timeout=60)
+            if resp.status_code == 200:
+                payload = resp.json()
+                for r in (payload[1:] if isinstance(payload, list) and len(payload) > 1 else []):
+                    pk = (r.get("PlanName") or "").strip()
+                    fy = _safe_int(r.get("fy"))
+                    if not pk or not fy:
+                        continue
+                    snap = cache.setdefault(pk, {}).setdefault(fy, {"year": fy, "source": f"PPD FY{fy}"})
+                    mk = _safe_float(r.get("MktAssets_net"))
+                    if mk is not None:
+                        snap["aum_usd"] = round(mk * 1000.0, 2)
+                    fnd = _safe_float(r.get("ActFundedRatio_GASB"))
+                    if fnd is not None:
+                        snap["funded_ratio_pct"] = round(fnd * 100.0 if fnd <= 3.0 else fnd, 2)
+                    r1 = _safe_float(r.get("InvestmentReturn_1yr"))
+                    if r1 is not None:
+                        snap["return_pct"] = round(r1 * 100.0 if abs(r1) <= 1.0 else r1, 2)
+                    disc = _safe_float(r.get("InvestmentReturnAssumption_GASB"))
+                    if disc is not None:
+                        snap["discount_rate_pct"] = round(disc * 100.0 if disc <= 0.5 else disc, 2)
+                    cons = (r.get("InvestmentConsultantName") or "").strip()
+                    if cons and not cons.startswith("#") and cons.lower() not in ("none", "n/a", "internal", "self", "other", "unknown", "#ref!", "#n/a"):
+                        snap["consultant_raw"] = cons
+                    fp = [_safe_float(r.get(k)) for k in ("EQTotal_Fee", "FITotal_Fee", "PETotal_Fee", "AltMiscTotal_Fee", "CashTotal_Fee")]
+                    fv = [x for x in fp if x is not None and x > 0]
+                    if fv and mk and mk > 0:
+                        tf = sum(fv) * 1000.0
+                        snap["fee_usd"] = round(tf, 2)
+                        snap["fee_bps"] = round(tf / (mk * 1000.0) * 10000.0, 1)
+        except Exception:
+            pass
+        self._ppd_bulk_cache = {pk: [v for _, v in sorted(yr_map.items()) if len(v) > 2] for pk, yr_map in cache.items()}
+        return self._ppd_bulk_cache
 
     def _extract_public_db(self, inst: Dict[str, Any], profile: IntelProfileRecord) -> None:
         meta = inst.get("raw_meta") or {}
@@ -575,10 +780,39 @@ class FilingExtractorAgent(BaseAgent):
             if inst.get("aum_usd"):
                 profile.estimated_fee_bps = round(total_fees / inst["aum_usd"] * 10000.0, 1)
 
-    # ── 3. Private DB Pensions: DOL Sch C (+ Federal Service Codes) + SEC 10-K ─
+        # Materialize 10-year PPD history (FY2016-FY2025) for consultant tenure, switches & return tracking
+        ppd_hist = meta.get("ppd_history")
+        if not ppd_hist and inst.get("ppd_id"):
+            ppd_hist = self._load_ppd_10yr_cache().get(inst["ppd_id"], [])
+        for h in (ppd_hist or []):
+            yr = _safe_int(h.get("year"))
+            if not yr:
+                continue
+            cons_c = None
+            raw_c = h.get("consultant_raw") or h.get("consultant")
+            if raw_c:
+                m = match_known_firms(raw_c)
+                cons_c = m[0] if m else clean_org_name(raw_c)
+            _merge_history_year(
+                profile.historical_filings,
+                yr,
+                {
+                    "aum_usd": h.get("aum_usd"),
+                    "funded_ratio_pct": h.get("funded_ratio_pct"),
+                    "return_pct": h.get("return_pct"),
+                    "discount_rate_pct": h.get("discount_rate_pct"),
+                    "consultant": cons_c,
+                    "fee_usd": h.get("fee_usd"),
+                    "fee_bps": h.get("fee_bps"),
+                    "source": h.get("source") or f"PPD FY{yr}",
+                },
+            )
 
-    def _download_dol_file(self, stem: str, year: int = 2025) -> Optional[Path]:
-        for yr in (year, year - 1):
+    # ── 3. Private DB Pensions: Multi-Year DOL 5500 (2022-2025) + SEC 10-K ───
+
+    def _download_dol_file(self, stem: str, year: int = 2025, fallback_prev: bool = True) -> Optional[Path]:
+        years_to_try = (year, year - 1) if fallback_prev else (year,)
+        for yr in years_to_try:
             fname = f"{stem}_{yr}_Latest.zip"
             p = CACHE_DIR / fname
             if not p.exists():
@@ -595,16 +829,14 @@ class FilingExtractorAgent(BaseAgent):
                 return p
         return None
 
-    def _load_dol_sch_c(self, year: int = 2025, target_acks: Optional[Set[str]] = None) -> Dict[str, List[Dict[str, Any]]]:
-        """
-        Load Schedule C Part 1 Item 2 joined with Federal Service Codes
-        (F_SCH_C_PART1_ITEM2_CODES) on (ACK_ID, ROW_ORDER) + Direct & Indirect Comp.
-        """
+    def _load_dol_sch_c(
+        self, year: int = 2025, target_acks: Optional[Set[str]] = None, fallback_prev: bool = True
+    ) -> Dict[str, List[Dict[str, Any]]]:
         if year in self._dol_sch_c_cache and target_acks is None:
             return self._dol_sch_c_cache[year]
 
         codes_by_ack_row: Dict[Tuple[str, str], Set[str]] = {}
-        codes_zip = self._download_dol_file("F_SCH_C_PART1_ITEM2_CODES", year=year)
+        codes_zip = self._download_dol_file("F_SCH_C_PART1_ITEM2_CODES", year=year, fallback_prev=fallback_prev)
         if codes_zip:
             with zipfile.ZipFile(codes_zip, "r") as zf:
                 csv_names = [n for n in zf.namelist() if n.lower().endswith(".csv")]
@@ -620,7 +852,7 @@ class FilingExtractorAgent(BaseAgent):
                             if ro and sc:
                                 codes_by_ack_row.setdefault((ack, ro), set()).add(sc)
 
-        zip_path = self._download_dol_file("F_SCH_C_PART1_ITEM2", year=year)
+        zip_path = self._download_dol_file("F_SCH_C_PART1_ITEM2", year=year, fallback_prev=fallback_prev)
         by_ack: Dict[str, List[Dict[str, Any]]] = {}
         if not zip_path:
             return by_ack
@@ -657,59 +889,217 @@ class FilingExtractorAgent(BaseAgent):
             self._dol_sch_c_cache[year] = by_ack
         return by_ack
 
-    def _fetch_sec_10k_footnote_text(self, cik: str, keywords: Tuple[str, ...]) -> Tuple[Optional[str], Optional[str]]:
+    def _load_dol_multi_year_history(
+        self,
+        ein_pn_keys: Set[Tuple[str, str]],
+        years: Tuple[int, ...] = (2025, 2024, 2023, 2022),
+    ) -> Dict[Tuple[str, str], List[Dict[str, Any]]]:
         """
-        Fetch the latest 10-K primary HTML from SEC EDGAR and return a clean text window
-        around the pension or investments footnote (zero extra cost, deterministic).
+        Thorough multi-year DOL Form 5500 sweep across 2022-2025 for target `(EIN, PLAN_NUM)` plans:
+        extracts yearly AUM, annual net investment return %, funded ratio %, Schedule C fees &
+        investment provider rosters to detect exact provider churn & incumbent tenure.
+        """
+        history_by_plan: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+        if not ein_pn_keys:
+            return history_by_plan
+
+        for yr in years:
+            f5500_zip = self._download_dol_file("F_5500", year=yr, fallback_prev=False)
+            if not f5500_zip:
+                continue
+
+            # 1) Map target (EIN, PN) -> ACK_ID for this filing year
+            ack_to_key: Dict[str, Tuple[str, str]] = {}
+            with zipfile.ZipFile(f5500_zip, "r") as zf:
+                csvs = [n for n in zf.namelist() if n.lower().endswith(".csv")]
+                if csvs:
+                    with zf.open(csvs[0], "r") as raw_f:
+                        for row in csv.DictReader(io.TextIOWrapper(raw_f, encoding="utf-8", errors="replace", newline="")):
+                            ein = (row.get("SPONS_DFE_EIN") or "").strip().zfill(9)
+                            pn = (row.get("SPONS_DFE_PN") or "").strip().zfill(3)
+                            key = (ein, pn)
+                            if key in ein_pn_keys and row.get("ACK_ID"):
+                                ack_to_key[row["ACK_ID"]] = key
+            if not ack_to_key:
+                continue
+            target_acks = set(ack_to_key.keys())
+
+            # 2) Schedule H: BOY/EOY assets, net investment income (for exact annual return %), admin/inv fees
+            sch_h_stats: Dict[str, Dict[str, Any]] = {}
+            sch_h_zip = self._download_dol_file("F_SCH_H", year=yr, fallback_prev=False)
+            if sch_h_zip:
+                with zipfile.ZipFile(sch_h_zip, "r") as zf:
+                    csvs = [n for n in zf.namelist() if n.lower().endswith(".csv")]
+                    if csvs:
+                        with zf.open(csvs[0], "r") as raw_f:
+                            for row in csv.DictReader(io.TextIOWrapper(raw_f, encoding="utf-8", errors="replace", newline="")):
+                                ack = row.get("ACK_ID")
+                                if ack not in target_acks:
+                                    continue
+                                boy = _safe_float(row.get("TOT_ASSETS_BOY_AMT"))
+                                eoy = _safe_float(row.get("TOT_ASSETS_EOY_AMT"))
+                                # Net investment income = total income minus employer/participant contributions
+                                tot_inc = _safe_float(row.get("TOT_INCOME_AMT"))
+                                contrib = _safe_float(row.get("TOT_CONTRIB_AMT")) or 0.0
+                                net_inv = (tot_inc - contrib) if tot_inc is not None else None
+                                avg_aum = ((boy + eoy) / 2.0) if (boy and eoy) else (boy or eoy)
+                                ret_pct = round((net_inv / avg_aum) * 100.0, 2) if (net_inv is not None and avg_aum and avg_aum > 0) else None
+                                if ret_pct is not None and not (-55.0 < ret_pct < 75.0):
+                                    ret_pct = None
+                                sch_h_stats[ack] = {
+                                    "aum_usd": eoy,
+                                    "return_pct": ret_pct,
+                                    "inv_mgmt_fees": _safe_float(row.get("ADMIN_SRVC_INVST_MGMT_AMT")),
+                                }
+
+            # 3) Schedule SB: actuarial funded ratio & effective interest rate
+            sch_sb_stats: Dict[str, Dict[str, Any]] = {}
+            sch_sb_zip = self._download_dol_file("F_SCH_SB", year=yr, fallback_prev=False)
+            if sch_sb_zip:
+                with zipfile.ZipFile(sch_sb_zip, "r") as zf:
+                    csvs = [n for n in zf.namelist() if n.lower().endswith(".csv")]
+                    if csvs:
+                        with zf.open(csvs[0], "r") as raw_f:
+                            for row in csv.DictReader(io.TextIOWrapper(raw_f, encoding="utf-8", errors="replace", newline="")):
+                                ack = row.get("ACK_ID")
+                                if ack not in target_acks:
+                                    continue
+                                fp = _safe_float(row.get("SB_FNDNG_TRGT_ATTNMT_PCT"))
+                                if fp is None:
+                                    mv = _safe_float(row.get("SB_CURR_MKT_VAL_ASSETS_AMT"))
+                                    ft = _safe_float(row.get("SB_TOT_FNDNG_TRGT_AMT"))
+                                    fp = round(mv / ft * 100.0, 2) if (mv and ft and ft > 0) else None
+                                sch_sb_stats[ack] = {
+                                    "funded_ratio_pct": round(fp, 2) if fp is not None else None,
+                                    "discount_rate_pct": _safe_float(row.get("SB_EFF_INT_RATE_PRCNT")),
+                                }
+
+            # 4) Schedule C + Federal Service Codes: yearly OCIO / consultant / manager roster & fees
+            sch_c_yr = self._load_dol_sch_c(year=yr, target_acks=target_acks, fallback_prev=False)
+
+            for ack, key in ack_to_key.items():
+                h_s = sch_h_stats.get(ack, {})
+                sb_s = sch_sb_stats.get(ack, {})
+                provs = sorted(sch_c_yr.get(ack) or [], key=lambda x: -(x.get("total_comp") or 0.0))
+
+                classified: List[Tuple[str, str, Dict[str, Any], Set[str]]] = []
+                total_c_fees = 0.0
+                for p in provs[:30]:
+                    codes = set(p.get("service_codes") or [])
+                    role, canon = _classify_provider(p["name"], p.get("rel", ""), dol_codes=codes)
+                    if role == "other":
+                        continue
+                    comp = p.get("total_comp") or 0.0
+                    total_c_fees += comp
+                    classified.append((role, canon, p, codes))
+
+                non_cust = [c for c in classified if c[0] != "custodian"]
+                has_cons = any(c[0] == "consultant" for c in non_cust)
+                is_mm = len(non_cust) >= 5
+
+                yr_ocio = None
+                yr_cons = None
+                yr_mgrs: List[str] = []
+                for role, canon, p, _codes in classified:
+                    comp = p.get("total_comp") or 0.0
+                    rel_low = (p.get("rel") or "").lower()
+                    explicit_ocio = any(k in rel_low for k in ("ocio", "outsourced", "discretionary"))
+                    fee_share = (comp / total_c_fees) if total_c_fees > 0 else 0.0
+                    eff_role = role
+                    if role == "ocio" and is_mm and not explicit_ocio and (has_cons or fee_share < 0.50):
+                        eff_role = "manager"
+                    if eff_role == "ocio" and not yr_ocio:
+                        yr_ocio = canon
+                    elif eff_role == "consultant" and not yr_cons:
+                        yr_cons = canon
+                    if eff_role != "custodian" and canon not in yr_mgrs:
+                        yr_mgrs.append(canon)
+
+                aum = h_s.get("aum_usd")
+                fee_usd = total_c_fees if total_c_fees > 0 else h_s.get("inv_mgmt_fees")
+                fee_bps = round(fee_usd / aum * 10000.0, 1) if (fee_usd and aum and aum > 0) else None
+
+                history_by_plan.setdefault(key, []).append({
+                    "year": yr,
+                    "aum_usd": aum,
+                    "return_pct": h_s.get("return_pct"),
+                    "funded_ratio_pct": sb_s.get("funded_ratio_pct"),
+                    "discount_rate_pct": sb_s.get("discount_rate_pct"),
+                    "fee_usd": round(fee_usd, 2) if fee_usd else None,
+                    "fee_bps": fee_bps,
+                    "ocio": yr_ocio,
+                    "consultant": yr_cons,
+                    "managers": yr_mgrs,
+                    "source": f"DOL Form 5500 ({yr})",
+                })
+
+        return history_by_plan
+
+    def _fetch_sec_10k_footnote_history(
+        self, cik: str, keywords: Tuple[str, ...], max_filings: int = 3
+    ) -> List[Tuple[int, str, str]]:
+        """
+        Fetch up to `max_filings` recent annual 10-K primary HTMLs from SEC EDGAR and
+        extract clean footnote windows for each year: [(filing_year, text, doc_url), ...].
         """
         cik_pad = cik.zfill(10)
         sub_url = f"https://data.sec.gov/submissions/CIK{cik_pad}.json"
+        out: List[Tuple[int, str, str]] = []
         try:
             r = self.http.get(sub_url, timeout=20)
             if r.status_code != 200:
-                return None, None
+                return out
             recent = (r.json().get("filings") or {}).get("recent") or {}
             forms = recent.get("form") or []
             accns = recent.get("accessionNumber") or []
             docs = recent.get("primaryDocument") or []
-            doc_url = None
-            for form, accn, doc in zip(forms, accns, docs):
+            rdates = recent.get("reportDate") or recent.get("filingDate") or []
+
+            targets: List[Tuple[int, str]] = []
+            for form, accn, doc, rdt in zip(forms, accns, docs, rdates):
                 if form == "10-K" and accn and doc:
+                    yr = int(rdt[:4]) if rdt and len(rdt) >= 4 and rdt[:4].isdigit() else 0
                     doc_url = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accn.replace('-', '')}/{doc}"
-                    break
-            if not doc_url:
-                return None, None
-
-            r_doc = self.http.get(doc_url, timeout=30)
-            if r_doc.status_code != 200:
-                return None, None
-            raw = r_doc.text
-            text = re.sub(r"<[^>]+>", " ", raw)
-            text = html_lib.unescape(re.sub(r"\s+", " ", text))
-
-            windows: List[str] = []
-            low = text.lower()
-            for kw in keywords:
-                pos = 0
-                for _ in range(3):
-                    idx = low.find(kw.lower(), pos)
-                    if idx == -1:
+                    targets.append((yr, doc_url))
+                    if len(targets) >= max_filings:
                         break
-                    windows.append(text[max(0, idx - 400) : min(len(text), idx + 3500)])
-                    pos = idx + 3500
+
+            for yr, doc_url in targets:
+                r_doc = self.http.get(doc_url, timeout=30)
+                if r_doc.status_code != 200:
+                    continue
+                text = re.sub(r"<[^>]+>", " ", r_doc.text)
+                text = html_lib.unescape(re.sub(r"\s+", " ", text))
+                windows: List[str] = []
+                low = text.lower()
+                for kw in keywords:
+                    pos = 0
+                    for _ in range(3):
+                        idx = low.find(kw.lower(), pos)
+                        if idx == -1:
+                            break
+                        windows.append(text[max(0, idx - 400) : min(len(text), idx + 3500)])
+                        pos = idx + 3500
+                        if len(windows) >= 4:
+                            break
                     if len(windows) >= 4:
                         break
-                if len(windows) >= 4:
-                    break
-            return ("\n...\n".join(windows) if windows else None), doc_url
+                if windows:
+                    out.append((yr, "\n...\n".join(windows), doc_url))
         except Exception:
-            return None, None
+            pass
+        return out
+
+    def _fetch_sec_10k_footnote_text(self, cik: str, keywords: Tuple[str, ...]) -> Tuple[Optional[str], Optional[str]]:
+        res = self._fetch_sec_10k_footnote_history(cik, keywords, max_filings=1)
+        return (res[0][1], res[0][2]) if res else (None, None)
 
     def _extract_private_db(
         self,
         inst: Dict[str, Any],
         profile: IntelProfileRecord,
         sch_c_map: Optional[Dict[str, List[Dict[str, Any]]]] = None,
+        dol_history_map: Optional[Dict[Tuple[str, str], List[Dict[str, Any]]]] = None,
         parse_10k_footnotes: bool = True,
     ) -> None:
         meta = inst.get("raw_meta") or {}
@@ -765,11 +1155,6 @@ class FilingExtractorAgent(BaseAgent):
                 total_c_fees += comp
                 classified.append((role, canon, p, codes))
 
-            # Multi-manager SMA vs Total-Plan OCIO guard:
-            # On multi-manager Schedule C plans (>=5 investment providers) with a separate
-            # consultant or dispersed fees, a single-sleeve SMA manager (e.g. JPMorgan AM,
-            # GSAM, BlackRock) should stay role='manager' unless explicitly labelled OCIO
-            # or capturing >=50% of disclosed investment fees without a separate consultant.
             non_custody = [c for c in classified if c[0] != "custodian"]
             has_consultant = any(c[0] == "consultant" for c in non_custody)
             is_multi_manager_plan = len(non_custody) >= 5
@@ -818,6 +1203,17 @@ class FilingExtractorAgent(BaseAgent):
                     "confidence": 0.97,
                 })
 
+        # Merge multi-year DOL Form 5500 history (2022-2025) by (EIN, PLAN_NUM)
+        if dol_history_map and inst.get("ein") and inst.get("dol_plan_num"):
+            plan_key = (str(inst["ein"]).zfill(9), str(inst["dol_plan_num"]).zfill(3))
+            for hrow in dol_history_map.get(plan_key, []):
+                yr = _safe_int(hrow.get("year"))
+                if yr:
+                    _merge_history_year(profile.historical_filings, yr, hrow)
+            hist_rets = [h["return_pct"] for h in profile.historical_filings if h.get("return_pct") is not None]
+            if hist_rets and profile.return_1yr_pct is None:
+                profile.return_1yr_pct = hist_rets[-1]
+
         cik = inst.get("cik")
         if cik:
             self._extract_sec_db_facts(cik, profile, parse_10k_footnotes=parse_10k_footnotes)
@@ -828,66 +1224,113 @@ class FilingExtractorAgent(BaseAgent):
         if resp.status_code == 200:
             us_gaap = (resp.json().get("facts") or {}).get("us-gaap") or {}
 
-            def _latest(tag: str, unit: str = "USD") -> Optional[Tuple[float, str]]:
+            def _annual_series(tag: str, unit: str = "USD", max_yrs: int = 6) -> Dict[int, float]:
                 items = ((us_gaap.get(tag) or {}).get("units") or {}).get(unit) or []
-                if not items:
-                    return None
                 ten_k = [x for x in items if x.get("form") in ("10-K", "10-K/A")] or items
-                ten_k.sort(key=lambda x: (x.get("end") or "", x.get("filed") or ""), reverse=True)
-                v = _safe_float(ten_k[0].get("val"))
-                return (v, ten_k[0].get("end", "")) if v is not None else None
+                by_yr: Dict[int, Tuple[str, float]] = {}
+                for x in ten_k:
+                    end = x.get("end") or ""
+                    filed = x.get("filed") or ""
+                    v = _safe_float(x.get("val"))
+                    if v is None or len(end) < 4 or not end[:4].isdigit():
+                        continue
+                    # For duration tags (returns), skip quarterly snippets (<280 days)
+                    st = x.get("start")
+                    if st and len(st) >= 10 and len(end) >= 10:
+                        try:
+                            if int(end[:4]) == int(st[:4]) and int(end[5:7]) - int(st[5:7]) < 9:
+                                continue
+                        except Exception:
+                            pass
+                    yr = int(end[:4])
+                    if yr not in by_yr or filed > by_yr[yr][0]:
+                        by_yr[yr] = (filed, v)
+                sorted_yrs = sorted(by_yr.keys(), reverse=True)[:max_yrs]
+                return {y: by_yr[y][1] for y in sorted_yrs}
 
-            fv = _latest("DefinedBenefitPlanFairValueOfPlanAssets", "USD")
-            pbo = _latest("DefinedBenefitPlanBenefitObligation", "USD")
-            if fv and pbo and pbo[0] > 0 and profile.funded_ratio_pct is None:
-                profile.funded_ratio_pct = round((fv[0] / pbo[0]) * 100.0, 2)
-                profile.citations.append({
-                    "field": "funded_ratio",
-                    "value": f"{profile.funded_ratio_pct}% (FV ${fv[0]:,.0f} / PBO ${pbo[0]:,.0f})",
-                    "source": f"SEC 10-K XBRL ({fv[1]})",
-                    "url": f"https://www.sec.gov/edgar/browse/?CIK={cik}",
-                    "confidence": 0.98,
-                })
+            fv_s = _annual_series("DefinedBenefitPlanFairValueOfPlanAssets", "USD")
+            pbo_s = _annual_series("DefinedBenefitPlanBenefitObligation", "USD")
+            act_ret_s = _annual_series("DefinedBenefitPlanActualReturnOnPlanAssets", "USD")
+            disc_s = _annual_series("DefinedBenefitPlanAssumptionsUsedCalculatingBenefitObligationDiscountRate", "pure")
+            eroa_s = _annual_series("DefinedBenefitPlanAssumptionsUsedCalculatingNetPeriodicBenefitCostExpectedLongTermReturnOnAssets", "pure")
 
-            disc = _latest("DefinedBenefitPlanAssumptionsUsedCalculatingBenefitObligationDiscountRate", "pure")
-            if disc and profile.discount_rate_pct is None:
-                profile.discount_rate_pct = round(disc[0] * 100.0 if disc[0] < 1 else disc[0], 2)
+            all_yrs = sorted(set(fv_s) | set(pbo_s) | set(act_ret_s))
+            for yr in all_yrs:
+                fv_v = fv_s.get(yr)
+                pbo_v = pbo_s.get(yr)
+                fnd_v = round((fv_v / pbo_v) * 100.0, 2) if (fv_v and pbo_v and pbo_v > 0) else None
+                prev_fv = fv_s.get(yr - 1) or fv_v
+                ret_usd = act_ret_s.get(yr)
+                ret_pct = round((ret_usd / prev_fv) * 100.0, 2) if (ret_usd is not None and prev_fv and prev_fv > 0) else None
+                if ret_pct is not None and not (-55.0 < ret_pct < 75.0):
+                    ret_pct = None
+                disc_v = disc_s.get(yr)
+                disc_pct = round(disc_v * 100.0 if disc_v < 1 else disc_v, 2) if disc_v is not None else None
+                _merge_history_year(
+                    profile.historical_filings,
+                    yr,
+                    {
+                        "aum_usd": fv_v,
+                        "funded_ratio_pct": fnd_v,
+                        "return_pct": ret_pct,
+                        "discount_rate_pct": disc_pct,
+                        "source": f"SEC 10-K XBRL ({yr})",
+                    },
+                )
 
-            eroa = _latest("DefinedBenefitPlanAssumptionsUsedCalculatingNetPeriodicBenefitCostExpectedLongTermReturnOnAssets", "pure")
-            if eroa and profile.eroa_pct is None:
-                profile.eroa_pct = round(eroa[0] * 100.0 if eroa[0] < 1 else eroa[0], 2)
+            if fv_s and pbo_s:
+                latest_yr = max(set(fv_s) & set(pbo_s)) if (set(fv_s) & set(pbo_s)) else None
+                if latest_yr and pbo_s[latest_yr] > 0 and profile.funded_ratio_pct is None:
+                    profile.funded_ratio_pct = round((fv_s[latest_yr] / pbo_s[latest_yr]) * 100.0, 2)
+                    profile.citations.append({
+                        "field": "funded_ratio",
+                        "value": f"{profile.funded_ratio_pct}% ({len(all_yrs)}-yr 10-K XBRL series)",
+                        "source": f"SEC 10-K XBRL ({latest_yr})",
+                        "url": f"https://www.sec.gov/edgar/browse/?CIK={cik}",
+                        "confidence": 0.98,
+                    })
+            if disc_s and profile.discount_rate_pct is None:
+                d0 = disc_s[max(disc_s)]
+                profile.discount_rate_pct = round(d0 * 100.0 if d0 < 1 else d0, 2)
+            if eroa_s and profile.eroa_pct is None:
+                e0 = eroa_s[max(eroa_s)]
+                profile.eroa_pct = round(e0 * 100.0 if e0 < 1 else e0, 2)
 
         if parse_10k_footnotes:
             alloc = profile.asset_allocation or {}
             needs_lookthrough = (not alloc) or (alloc.get("pooled_funds_master_trust", 0) >= 60.0)
-            if needs_lookthrough:
-                fn_text, doc_url = self._fetch_sec_10k_footnote_text(
-                    cik, ("target allocation", "plan assets", "defined benefit pension")
-                )
-                if fn_text:
+            fn_hist = self._fetch_sec_10k_footnote_history(
+                cik, ("target allocation", "plan assets", "defined benefit pension"), max_filings=3
+            )
+            for idx_f, (f_yr, fn_text, doc_url) in enumerate(fn_hist):
+                if idx_f == 0 and needs_lookthrough:
                     parsed_alloc = extract_allocation_from_prose(fn_text)
                     if parsed_alloc:
                         profile.asset_allocation = parsed_alloc
-                        profile.allocation_as_of = "10-K"
+                        profile.allocation_as_of = str(f_yr or "10-K")
                         profile.citations.append({
                             "field": "asset_allocation_10k_lookthrough",
                             "value": str(parsed_alloc),
-                            "source": "SEC 10-K Pension Footnote",
+                            "source": f"SEC 10-K Pension Footnote ({f_yr})",
                             "url": doc_url,
                             "confidence": 0.88,
                         })
-                    for firm in match_known_firms(fn_text):
+                firms = match_known_firms(fn_text)
+                if f_yr and firms:
+                    _merge_history_year(profile.historical_filings, f_yr, {"managers": firms, "source": f"SEC 10-K ({f_yr})"})
+                if idx_f == 0:
+                    for firm in firms:
                         if not any(m.get("name") == firm for m in profile.incumbent_managers):
                             profile.incumbent_managers.append({
                                 "name": firm,
                                 "raw_name": firm,
                                 "role": "manager",
-                                "service_desc": "Disclosed in SEC 10-K Pension Footnote",
+                                "service_desc": f"Disclosed in SEC 10-K Pension Footnote ({f_yr})",
                                 "fee_usd": None,
-                                "source": "SEC 10-K",
+                                "source": f"SEC 10-K ({f_yr})",
                             })
 
-    # ── 4. Insurance Companies: SEC 10-K Facts + Footnote or Form 990 ────────
+    # ── 4. Insurance Companies: 5-Year SEC 10-K Facts + Multi-Year 10-Ks / 990 ─
 
     def _extract_insurance(
         self,
@@ -896,9 +1339,10 @@ class FilingExtractorAgent(BaseAgent):
         contacts: List[ContactRecord],
         download_990_xml: bool = True,
         parse_10k_footnotes: bool = True,
+        history_years: int = 3,
     ) -> None:
         if inst.get("ein") and not inst.get("cik"):
-            self._extract_ef_institution(inst, profile, contacts, download_990_xml=download_990_xml)
+            self._extract_ef_institution(inst, profile, contacts, download_990_xml=download_990_xml, history_years=history_years)
             return
 
         cik = inst.get("cik")
@@ -909,72 +1353,111 @@ class FilingExtractorAgent(BaseAgent):
         if resp.status_code == 200:
             us_gaap = (resp.json().get("facts") or {}).get("us-gaap") or {}
 
-            def _latest_usd(*tags: str) -> Tuple[Optional[float], Optional[str]]:
+            def _annual_usd(*tags: str, max_yrs: int = 6) -> Dict[int, float]:
                 for t in tags:
                     items = ((us_gaap.get(t) or {}).get("units") or {}).get("USD") or []
                     if not items:
                         continue
                     ten_k = [x for x in items if x.get("form") in ("10-K", "10-K/A")] or items
-                    ten_k.sort(key=lambda x: (x.get("end") or "", x.get("filed") or ""), reverse=True)
-                    v = _safe_float(ten_k[0].get("val"))
-                    if v is not None and v > 0:
-                        return v, ten_k[0].get("end", "")
-                return None, None
+                    by_yr: Dict[int, Tuple[str, float]] = {}
+                    for x in ten_k:
+                        end = x.get("end") or ""
+                        filed = x.get("filed") or ""
+                        v = _safe_float(x.get("val"))
+                        if v is None or v <= 0 or len(end) < 4 or not end[:4].isdigit():
+                            continue
+                        st = x.get("start")
+                        if st and len(st) >= 10 and len(end) >= 10:
+                            try:
+                                if int(end[:4]) == int(st[:4]) and int(end[5:7]) - int(st[5:7]) < 9:
+                                    continue
+                            except Exception:
+                                pass
+                        yr = int(end[:4])
+                        if yr not in by_yr or filed > by_yr[yr][0]:
+                            by_yr[yr] = (filed, v)
+                    if by_yr:
+                        yrs = sorted(by_yr.keys(), reverse=True)[:max_yrs]
+                        return {y: by_yr[y][1] for y in yrs}
+                return {}
 
-            fixed_mat, dt1 = _latest_usd("AvailableForSaleSecuritiesDebtSecurities", "MarketableSecuritiesFixedMaturities", "DebtSecuritiesAvailableForSaleExcludingAccruedInterest")
-            equities, _ = _latest_usd("EquitySecuritiesFvNi", "MarketableEquitySecurities", "EquitySecuritiesWithoutReadilyDeterminableFairValueAmount")
-            short_term, _ = _latest_usd("ShortTermInvestments", "CashAndCashEquivalentsAtCarryingValue")
-            other_inv, _ = _latest_usd("OtherInvestments", "OtherLongTermInvestments")
-            net_inv_inc, dt_inc = _latest_usd("NetInvestmentIncome", "InvestmentIncomeNet")
-            tot_inv, dt_tot = _latest_usd("Investments")
+            fm_s = _annual_usd("AvailableForSaleSecuritiesDebtSecurities", "MarketableSecuritiesFixedMaturities", "DebtSecuritiesAvailableForSaleExcludingAccruedInterest")
+            eq_s = _annual_usd("EquitySecuritiesFvNi", "MarketableEquitySecurities", "EquitySecuritiesWithoutReadilyDeterminableFairValueAmount")
+            st_s = _annual_usd("ShortTermInvestments", "CashAndCashEquivalentsAtCarryingValue")
+            oth_s = _annual_usd("OtherInvestments", "OtherLongTermInvestments")
+            nii_s = _annual_usd("NetInvestmentIncome", "InvestmentIncomeNet")
+            tot_s = _annual_usd("Investments")
 
-            base_total = (fixed_mat or 0.0) + (equities or 0.0) + (short_term or 0.0) + (other_inv or 0.0)
-            if base_total > 0:
-                alloc = {
-                    "fixed_income": round((fixed_mat or 0.0) / base_total * 100.0, 1),
-                    "public_equity": round((equities or 0.0) / base_total * 100.0, 1),
-                    "private_equity_alts": round((other_inv or 0.0) / base_total * 100.0, 1),
-                    "cash_other": round((short_term or 0.0) / base_total * 100.0, 1),
-                }
-                profile.asset_allocation = {k: v for k, v in alloc.items() if v > 0}
-                profile.allocation_as_of = (dt1 or dt_tot or "")[:4] or None
+            all_yrs = sorted(set(tot_s) | set(fm_s) | set(nii_s))
+            for yr in all_yrs:
+                base_tot = (fm_s.get(yr) or 0.0) + (eq_s.get(yr) or 0.0) + (st_s.get(yr) or 0.0) + (oth_s.get(yr) or 0.0)
+                aum_yr = tot_s.get(yr) or (base_tot if base_tot > 0 else None)
+                nii_yr = nii_s.get(yr)
+                yld_yr = round((nii_yr / aum_yr) * 100.0, 2) if (nii_yr and aum_yr and aum_yr > 0) else None
+                _merge_history_year(
+                    profile.historical_filings,
+                    yr,
+                    {
+                        "aum_usd": aum_yr,
+                        "net_inv_yield_pct": yld_yr,
+                        "return_pct": yld_yr,
+                        "source": f"SEC 10-K XBRL ({yr})",
+                    },
+                )
 
-            denom = tot_inv or base_total or inst.get("aum_usd") or 0.0
-            if net_inv_inc and denom > 0:
-                profile.net_inv_yield_pct = round((net_inv_inc / denom) * 100.0, 2)
-                profile.citations.append({
-                    "field": "general_account_yield",
-                    "value": f"Net Investment Yield {profile.net_inv_yield_pct}% (NII ${net_inv_inc:,.0f})",
-                    "source": f"SEC 10-K XBRL ({dt_inc or dt_tot})",
-                    "url": f"https://www.sec.gov/edgar/browse/?CIK={cik}",
-                    "confidence": 0.95,
-                })
+            if all_yrs:
+                ly = all_yrs[-1]
+                base_total = (fm_s.get(ly) or 0.0) + (eq_s.get(ly) or 0.0) + (st_s.get(ly) or 0.0) + (oth_s.get(ly) or 0.0)
+                if base_total > 0:
+                    alloc = {
+                        "fixed_income": round((fm_s.get(ly) or 0.0) / base_total * 100.0, 1),
+                        "public_equity": round((eq_s.get(ly) or 0.0) / base_total * 100.0, 1),
+                        "private_equity_alts": round((oth_s.get(ly) or 0.0) / base_total * 100.0, 1),
+                        "cash_other": round((st_s.get(ly) or 0.0) / base_total * 100.0, 1),
+                    }
+                    profile.asset_allocation = {k: v for k, v in alloc.items() if v > 0}
+                    profile.allocation_as_of = str(ly)
+
+                denom = tot_s.get(ly) or base_total or inst.get("aum_usd") or 0.0
+                if nii_s.get(ly) and denom > 0:
+                    profile.net_inv_yield_pct = round((nii_s[ly] / denom) * 100.0, 2)
+                    profile.citations.append({
+                        "field": "general_account_yield",
+                        "value": f"Net Investment Yield {profile.net_inv_yield_pct}% ({len(all_yrs)}-yr 10-K XBRL series)",
+                        "source": f"SEC 10-K XBRL ({ly})",
+                        "url": f"https://www.sec.gov/edgar/browse/?CIK={cik}",
+                        "confidence": 0.95,
+                    })
 
         if parse_10k_footnotes:
-            fn_text, doc_url = self._fetch_sec_10k_footnote_text(
-                cik, ("investment manager", "external investment", "asset manager", "investment advisory")
+            fn_hist = self._fetch_sec_10k_footnote_history(
+                cik, ("investment manager", "external investment", "asset manager", "investment advisory"), max_filings=3
             )
-            if fn_text:
-                for firm in match_known_firms(fn_text):
-                    if not profile.current_ocio:
-                        profile.current_ocio = firm
-                        profile.ocio_source = "SEC 10-K Investments Disclosure"
-                    if not any(m.get("name") == firm for m in profile.incumbent_managers):
-                        profile.incumbent_managers.append({
-                            "name": firm,
-                            "raw_name": firm,
-                            "role": "manager",
-                            "service_desc": "Disclosed in SEC 10-K Investments section",
-                            "fee_usd": None,
-                            "source": "SEC 10-K",
-                        })
-                        profile.citations.append({
-                            "field": "external_insurance_manager",
-                            "value": firm,
-                            "source": "SEC 10-K Investments Disclosure",
-                            "url": doc_url,
-                            "confidence": 0.90,
-                        })
+            for idx_f, (f_yr, fn_text, doc_url) in enumerate(fn_hist):
+                firms = match_known_firms(fn_text)
+                if f_yr and firms:
+                    _merge_history_year(profile.historical_filings, f_yr, {"managers": firms, "source": f"SEC 10-K ({f_yr})"})
+                if idx_f == 0:
+                    for firm in firms:
+                        if not profile.current_ocio:
+                            profile.current_ocio = firm
+                            profile.ocio_source = f"SEC 10-K Investments Disclosure ({f_yr})"
+                        if not any(m.get("name") == firm for m in profile.incumbent_managers):
+                            profile.incumbent_managers.append({
+                                "name": firm,
+                                "raw_name": firm,
+                                "role": "manager",
+                                "service_desc": f"Disclosed in SEC 10-K Investments section ({f_yr})",
+                                "fee_usd": None,
+                                "source": f"SEC 10-K ({f_yr})",
+                            })
+                            profile.citations.append({
+                                "field": "external_insurance_manager",
+                                "value": firm,
+                                "source": f"SEC 10-K Investments Disclosure ({f_yr})",
+                                "url": doc_url,
+                                "confidence": 0.90,
+                            })
 
     # ── Batch Execution ──────────────────────────────────────────────────────
 
@@ -986,6 +1469,7 @@ class FilingExtractorAgent(BaseAgent):
         download_990_xml: bool = True,
         load_dol_sch_c: bool = True,
         parse_10k_footnotes: bool = True,
+        deep_history: bool = True,
     ) -> Dict[str, Any]:
         if institution_ids:
             insts = [x for iid in institution_ids if (x := self.store.get_institution(iid))]
@@ -993,6 +1477,7 @@ class FilingExtractorAgent(BaseAgent):
             insts, _ = self.store.list_institutions(segment=segment, sort_by="aum_desc", limit=limit)
 
         sch_c_map: Dict[str, List[Dict[str, Any]]] = {}
+        dol_history_map: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
         if load_dol_sch_c:
             target_acks = {
                 (i.get("raw_meta") or {}).get("ack_id")
@@ -1001,10 +1486,19 @@ class FilingExtractorAgent(BaseAgent):
             }
             if target_acks:
                 sch_c_map = self._load_dol_sch_c(year=2025, target_acks=target_acks)
+            if deep_history:
+                ein_pn_keys = {
+                    (str(i["ein"]).zfill(9), str(i["dol_plan_num"]).zfill(3))
+                    for i in insts
+                    if i.get("segment") == "private_db" and i.get("ein") and i.get("dol_plan_num")
+                }
+                if ein_pn_keys:
+                    dol_history_map = self._load_dol_multi_year_history(ein_pn_keys, years=(2025, 2024, 2023, 2022))
 
         processed = 0
         profiles_written = 0
         contacts_written = 0
+        xml_hist_years = 3 if deep_history else 1
 
         for inst in insts:
             processed += 1
@@ -1034,18 +1528,21 @@ class FilingExtractorAgent(BaseAgent):
                 active_rfp=bool(existing.get("active_rfp")),
                 dossier_summary=existing.get("dossier_summary"),
                 citations=list(existing.get("citations") or []),
+                historical_filings=list(existing.get("historical_filings") or []),
+                insights=list(existing.get("insights") or []),
+                peer_benchmarks=dict(existing.get("peer_benchmarks") or {}),
             )
             contacts: List[ContactRecord] = []
 
             seg = inst.get("segment")
             if seg == "endowment_foundation":
-                self._extract_ef_institution(inst, profile, contacts, download_990_xml=download_990_xml)
+                self._extract_ef_institution(inst, profile, contacts, download_990_xml=download_990_xml, history_years=xml_hist_years)
             elif seg == "public_db":
                 self._extract_public_db(inst, profile)
             elif seg == "private_db":
-                self._extract_private_db(inst, profile, sch_c_map=sch_c_map, parse_10k_footnotes=parse_10k_footnotes)
+                self._extract_private_db(inst, profile, sch_c_map=sch_c_map, dol_history_map=dol_history_map, parse_10k_footnotes=parse_10k_footnotes)
             elif seg == "insurance":
-                self._extract_insurance(inst, profile, contacts, download_990_xml=download_990_xml, parse_10k_footnotes=parse_10k_footnotes)
+                self._extract_insurance(inst, profile, contacts, download_990_xml=download_990_xml, parse_10k_footnotes=parse_10k_footnotes, history_years=xml_hist_years)
 
             seen_m = set()
             dedup_m = []

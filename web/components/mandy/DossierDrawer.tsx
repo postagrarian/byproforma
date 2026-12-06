@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import {
   ALLOC_COLORS,
+  INSIGHT_CATEGORY_LABELS,
   MandyDossier,
   SEGMENT_LABELS,
   fmtSubSegment,
@@ -79,6 +80,8 @@ export default function DossierDrawer({
   const citations = prof?.citations || []
   const events = dossier?.events || []
   const contacts = dossier?.contacts || []
+  const insights = prof?.insights || []
+  const history = [...(prof?.historical_filings || [])].sort((a, b) => b.year - a.year)
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/30" onClick={onClose}>
@@ -193,6 +196,101 @@ export default function DossierDrawer({
                 <blockquote className="text-xs font-light leading-relaxed">
                   {prof.dossier_summary}
                 </blockquote>
+              )}
+
+              {/* Competitive Insights (Peer Benchmarks & Multi-Year Signals) */}
+              {insights.length > 0 && (
+                <section>
+                  <div className="text-[10px] uppercase tracking-[0.14em] font-bold mb-2">
+                    Competitive Insights ({insights.length})
+                  </div>
+                  <div className="border border-black divide-y divide-black/15">
+                    {insights.map((ins) => (
+                      <div key={ins.id} className="p-2.5 text-xs bg-white">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={
+                                ins.severity === 'high'
+                                  ? 'bg-brand-orange text-black px-1.5 py-0.5 text-[9px] uppercase tracking-[0.1em] font-bold'
+                                  : 'border border-black px-1.5 py-0.5 text-[9px] uppercase tracking-[0.1em] font-bold'
+                              }
+                            >
+                              {ins.severity}
+                            </span>
+                            <span className="text-[9px] uppercase tracking-[0.12em] font-bold text-black/60">
+                              {INSIGHT_CATEGORY_LABELS[ins.category] || ins.category}
+                            </span>
+                          </div>
+                          {ins.years_analyzed && (
+                            <span className="text-[10px] font-light tabular-nums text-black/55">
+                              Filings: {ins.years_analyzed}
+                            </span>
+                          )}
+                        </div>
+                        <div className="font-bold">{ins.headline}</div>
+                        <div className="text-[11px] font-light text-black/75 mt-0.5">{ins.detail}</div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Multi-Year Filing History */}
+              {history.length > 0 && (
+                <section>
+                  <div className="text-[10px] uppercase tracking-[0.14em] font-bold mb-2">
+                    Multi-Year Filing History ({history.length} Years)
+                  </div>
+                  <div className="border border-black overflow-x-auto bg-white">
+                    <table className="w-full text-[11px]">
+                      <thead>
+                        <tr className="border-b-2 border-black bg-white text-black text-left text-[9px] uppercase tracking-[0.1em]">
+                          <th className="py-1.5 px-2 font-bold">Year</th>
+                          <th className="py-1.5 px-2 font-bold text-right">AUM</th>
+                          <th className="py-1.5 px-2 font-bold text-right">Return / Yld</th>
+                          <th className="py-1.5 px-2 font-bold text-right">Funded</th>
+                          <th className="py-1.5 px-2 font-bold text-right">Fee Bps</th>
+                          <th className="py-1.5 px-2 font-bold">Advisor / Roster</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-black/15">
+                        {history.map((h) => {
+                          const ret = h.return_pct ?? h.net_inv_yield_pct
+                          const advisor = h.ocio || h.consultant
+                          const mgrCnt = h.managers?.length || 0
+                          return (
+                            <tr key={h.year}>
+                              <td className="py-1.5 px-2 font-bold tabular-nums">{h.year}</td>
+                              <td className="py-1.5 px-2 text-right tabular-nums">{fmtUsd(h.aum_usd)}</td>
+                              <td className="py-1.5 px-2 text-right tabular-nums">
+                                {ret != null ? (
+                                  <span className={ret < 0 ? 'text-brand-orange font-bold' : 'font-bold'}>
+                                    {ret > 0 ? '+' : ''}{ret.toFixed(1)}%
+                                  </span>
+                                ) : (
+                                  '—'
+                                )}
+                              </td>
+                              <td className="py-1.5 px-2 text-right tabular-nums">
+                                {h.funded_ratio_pct != null ? `${h.funded_ratio_pct.toFixed(1)}%` : '—'}
+                              </td>
+                              <td className="py-1.5 px-2 text-right tabular-nums">
+                                {h.fee_bps != null ? `${h.fee_bps.toFixed(1)}` : '—'}
+                              </td>
+                              <td className="py-1.5 px-2 font-light">
+                                {advisor && <span className="font-bold">{advisor}</span>}
+                                {advisor && mgrCnt > 0 && ' · '}
+                                {mgrCnt > 0 && <span className="text-black/65">{mgrCnt} mgrs</span>}
+                                {!advisor && mgrCnt === 0 && <span className="text-black/40">—</span>}
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
               )}
 
               {/* Service Provider Matrix */}

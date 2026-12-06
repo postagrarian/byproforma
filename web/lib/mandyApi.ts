@@ -47,6 +47,77 @@ export interface MandyCitation {
   confidence?: number
 }
 
+export interface MandyHistoricalFiling {
+  year: number
+  aum_usd?: number | null
+  return_pct?: number | null
+  realized_yield_pct?: number | null
+  net_inv_yield_pct?: number | null
+  funded_ratio_pct?: number | null
+  discount_rate_pct?: number | null
+  spending_rate_pct?: number | null
+  fee_usd?: number | null
+  fee_bps?: number | null
+  ocio?: string | null
+  consultant?: string | null
+  managers?: string[]
+  source?: string | null
+}
+
+export interface MandyInsight {
+  id: string
+  category: string
+  severity: 'high' | 'medium' | 'info' | string
+  headline: string
+  detail: string
+  metric_value?: number | null
+  peer_median?: number | null
+  delta?: number | null
+  years_analyzed?: string | null
+  institution_id?: string
+  institution_name?: string
+  segment?: string
+  sub_segment?: string | null
+  state?: string | null
+  aum_usd?: number | null
+  opportunity_score?: number
+  current_ocio?: string | null
+  investment_consultant?: string | null
+  years_of_history?: number
+}
+
+export interface MandyPeerBenchmark {
+  segment: string
+  peer_count: number
+  fee_sample_n: number
+  return_sample_n: number
+  median_fee_bps?: number | null
+  p75_fee_bps?: number | null
+  fee_benchmark_source?: string
+  median_return_pct?: number | null
+  return_benchmark_source?: string
+  median_funded_pct?: number | null
+  median_net_inv_yield_pct?: number | null
+  median_alts_pct?: number | null
+  median_spending_pct?: number | null
+}
+
+export interface MandyInsightsResponse {
+  total_insights: number
+  counts_by_category: Record<string, number>
+  peer_benchmarks: Record<string, MandyPeerBenchmark>
+  items: MandyInsight[]
+}
+
+export const INSIGHT_CATEGORY_LABELS: Record<string, string> = {
+  performance: 'Performance Lag',
+  fees: 'High / Rising Fees',
+  provider_churn: 'Provider Churn',
+  tenure_stale: 'Stale Tenure',
+  funding_inflection: 'Funding / Yield',
+  allocation_gap: 'Allocation Gap',
+}
+
 export interface MandyProfile {
   institution_id?: string
   current_ocio?: string | null
@@ -72,6 +143,9 @@ export interface MandyProfile {
   active_rfp?: boolean
   dossier_summary?: string | null
   citations?: MandyCitation[]
+  historical_filings?: MandyHistoricalFiling[]
+  insights?: MandyInsight[]
+  peer_benchmarks?: MandyPeerBenchmark
 }
 
 export interface MandyInstitution {
@@ -233,6 +307,20 @@ export function getInstitutionDossier(id: string) {
 
 export function getCompetitors(limit = 80) {
   return mandyFetch<MandyCompetitor[]>(`/competitors?limit=${limit}`)
+}
+
+export function getInsights(params: {
+  category?: string
+  severity?: string
+  segment?: string
+  limit?: number
+} = {}) {
+  const qs = new URLSearchParams()
+  if (params.category) qs.set('category', params.category)
+  if (params.severity) qs.set('severity', params.severity)
+  if (params.segment) qs.set('segment', params.segment)
+  qs.set('limit', String(params.limit ?? 150))
+  return mandyFetch<MandyInsightsResponse>(`/insights?${qs.toString()}`)
 }
 
 export function getEvents(eventType?: string, limit = 80) {

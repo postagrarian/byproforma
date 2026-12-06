@@ -4,9 +4,11 @@ import Image from 'next/image'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ALLOC_COLORS,
+  INSIGHT_CATEGORY_LABELS,
   MandyAgentRun,
   MandyCompetitor,
   MandyEvent,
+  MandyInsightsResponse,
   MandyInstitution,
   MandySummary,
   SEGMENT_COLORS,
@@ -15,6 +17,7 @@ import {
   fmtUsd,
   getCompetitors,
   getEvents,
+  getInsights,
   getInstitutions,
   getRuns,
   getSummary,
@@ -26,7 +29,7 @@ import { PALETTE } from '@/lib/palette'
 import AgentOscillator from './AgentOscillator'
 import DossierDrawer from './DossierDrawer'
 
-type Tab = 'prospects' | 'competitors' | 'signals'
+type Tab = 'prospects' | 'insights' | 'competitors' | 'signals'
 
 const SEGMENTS = [
   { key: '', label: 'All Segments' },
@@ -45,6 +48,10 @@ export default function MandyWorkspace() {
   const [selectedComp, setSelectedComp] = useState<string | null>(null)
   const [events, setEvents] = useState<MandyEvent[]>([])
   const [runs, setRuns] = useState<MandyAgentRun[]>([])
+  const [insightsData, setInsightsData] = useState<MandyInsightsResponse | null>(null)
+  const [insightCategory, setInsightCategory] = useState('')
+  const [insightSeverity, setInsightSeverity] = useState('')
+  const [insightSegment, setInsightSegment] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
   // Filters
@@ -136,13 +143,32 @@ export default function MandyWorkspace() {
     }
   }, [eventTypeFilter])
 
+  const loadInsights = useCallback(async () => {
+    try {
+      const res = await getInsights({
+        category: insightCategory || undefined,
+        severity: insightSeverity || undefined,
+        segment: insightSegment || undefined,
+        limit: 150,
+      })
+      setInsightsData(res)
+    } catch {
+      // handled by summary banner
+    }
+  }, [insightCategory, insightSeverity, insightSegment])
+
   useEffect(() => {
     loadSummaryAndRuns()
-  }, [loadSummaryAndRuns])
+    loadInsights()
+  }, [loadSummaryAndRuns, loadInsights])
 
   useEffect(() => {
     if (tab === 'prospects') loadProspects()
   }, [tab, loadProspects])
+
+  useEffect(() => {
+    if (tab === 'insights') loadInsights()
+  }, [tab, loadInsights])
 
   useEffect(() => {
     if (tab === 'competitors') loadCompetitors()
@@ -224,6 +250,7 @@ export default function MandyWorkspace() {
             onClick={() => {
               loadSummaryAndRuns()
               if (tab === 'prospects') loadProspects()
+              if (tab === 'insights') loadInsights()
               if (tab === 'competitors') loadCompetitors()
               if (tab === 'signals') loadEvents()
             }}
@@ -243,6 +270,7 @@ export default function MandyWorkspace() {
               {(
                 [
                   { id: 'prospects', label: 'Prospects', count: summary?.total_institutions },
+                  { id: 'insights', label: 'Insights', count: insightsData?.total_insights },
                   { id: 'competitors', label: 'Competitors', count: competitors.length || undefined },
                   { id: 'signals', label: 'Signals & Agents', count: summary?.total_events },
                 ] as const
@@ -297,6 +325,7 @@ export default function MandyWorkspace() {
             <div>
               <h1 className="text-sm font-bold uppercase tracking-[0.14em] mb-0!">
                 {tab === 'prospects' && 'Institutional Prospect Database'}
+                {tab === 'insights' && 'Multi-Year Competitive Insights & Peer Benchmarks'}
                 {tab === 'competitors' && 'Service Provider & Competitor Landscape'}
                 {tab === 'signals' && 'Market Signals & Multi-Agent Console'}
               </h1>
@@ -664,7 +693,184 @@ export default function MandyWorkspace() {
           </div>
         )}
 
-        {/* ── VIEW 2: COMPETITORS (REVERSE-INDEXED BY PROVIDER) ──────────── */}
+        {/* ── VIEW 2: INSIGHTS & PEER BENCHMARKS ─────────────────────────── */}
+        {tab === 'insights' && (
+          <div className="space-y-5">
+            {/* Cross-Sectional Peer Benchmarks Table */}
+            <section className="space-y-2">
+              <div className="text-[10px] uppercase tracking-[0.14em] font-bold">
+                Segment Peer Benchmarks (Multi-Year Filing Cohort)
+              </div>
+              <div className="border border-black overflow-x-auto bg-white">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b-2 border-black bg-white text-black text-left text-[9px] uppercase tracking-[0.12em]">
+                      <th className="py-2 px-2.5 font-bold">Segment</th>
+                      <th className="py-2 px-2 font-bold text-right">Enriched Peers</th>
+                      <th className="py-2 px-2 font-bold text-right">Median Fee Bps</th>
+                      <th className="py-2 px-2 font-bold text-right">75th Pct Fee</th>
+                      <th className="py-2 px-2 font-bold text-right">Median Return / Yield</th>
+                      <th className="py-2 px-2 font-bold text-right">Median Funded</th>
+                      <th className="py-2 px-2 font-bold text-right">Median Alts</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-black/15">
+                    {['endowment_foundation', 'private_db', 'public_db', 'insurance'].map((segKey) => {
+                      const b = insightsData?.peer_benchmarks?.[segKey]
+                      return (
+                        <tr key={segKey}>
+                          <td className="py-2 px-2.5 font-bold">{SEGMENT_LABELS[segKey]}</td>
+                          <td className="py-2 px-2 text-right tabular-nums">{b?.peer_count ?? 0}</td>
+                          <td className="py-2 px-2 text-right tabular-nums">
+                            {b?.median_fee_bps != null ? `${b.median_fee_bps.toFixed(1)} bps` : '—'}
+                            {b?.fee_benchmark_source === 'reference_baseline' && (
+                              <span className="text-[9px] text-black/45 ml-1">ref</span>
+                            )}
+                          </td>
+                          <td className="py-2 px-2 text-right tabular-nums">
+                            {b?.p75_fee_bps != null ? `${b.p75_fee_bps.toFixed(1)} bps` : '—'}
+                          </td>
+                          <td className="py-2 px-2 text-right tabular-nums font-bold">
+                            {segKey === 'insurance'
+                              ? b?.median_net_inv_yield_pct != null
+                                ? `${b.median_net_inv_yield_pct.toFixed(2)}% yld`
+                                : '—'
+                              : b?.median_return_pct != null
+                                ? `${b.median_return_pct.toFixed(1)}%`
+                                : '—'}
+                          </td>
+                          <td className="py-2 px-2 text-right tabular-nums">
+                            {b?.median_funded_pct != null ? `${b.median_funded_pct.toFixed(1)}%` : '—'}
+                          </td>
+                          <td className="py-2 px-2 text-right tabular-nums">
+                            {b?.median_alts_pct != null ? `${b.median_alts_pct.toFixed(1)}%` : '—'}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            {/* Insight Filters */}
+            <section className="border border-black p-3 bg-white space-y-2.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { k: '', l: 'All Insights' },
+                  { k: 'performance', l: 'Performance Lag' },
+                  { k: 'fees', l: 'High / Rising Fees' },
+                  { k: 'provider_churn', l: 'Provider Churn' },
+                  { k: 'tenure_stale', l: 'Stale Tenure' },
+                  { k: 'funding_inflection', l: 'Funding / Yield' },
+                  { k: 'allocation_gap', l: 'Allocation Gap' },
+                ].map((c) => {
+                  const cnt = c.k ? insightsData?.counts_by_category?.[c.k] : insightsData?.total_insights
+                  return (
+                    <button
+                      key={c.k || 'all'}
+                      type="button"
+                      onClick={() => setInsightCategory(c.k)}
+                      className={`px-2.5 py-1 text-[10px] uppercase tracking-[0.12em] border cursor-pointer ${
+                        insightCategory === c.k
+                          ? 'border-black bg-brand-orange text-black font-bold'
+                          : 'border-black/30 bg-white text-black font-light hover:border-black'
+                      }`}
+                    >
+                      {c.l}
+                      {cnt !== undefined ? ` (${cnt})` : ''}
+                    </button>
+                  )
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <select
+                  value={insightSeverity}
+                  onChange={(e) => setInsightSeverity(e.target.value)}
+                  className="border border-black px-2 py-1 text-xs bg-white"
+                >
+                  <option value="">All Severities</option>
+                  <option value="high">High Priority Only</option>
+                  <option value="medium">Medium Priority Only</option>
+                </select>
+                <select
+                  value={insightSegment}
+                  onChange={(e) => setInsightSegment(e.target.value)}
+                  className="border border-black px-2 py-1 text-xs bg-white"
+                >
+                  <option value="">All Segments</option>
+                  <option value="endowment_foundation">E&amp;F / Hospitals</option>
+                  <option value="private_db">Private DB</option>
+                  <option value="public_db">Public DB</option>
+                  <option value="insurance">Insurance</option>
+                </select>
+                <span className="text-[11px] font-light text-black/60 ml-auto tabular-nums">
+                  {insightsData?.items.length ?? 0} actionable insights
+                </span>
+              </div>
+            </section>
+
+            {/* Insights Feed */}
+            <section className="border border-black divide-y divide-black/15 bg-white">
+              {(insightsData?.items || []).map((ins) => (
+                <div
+                  key={`${ins.institution_id}-${ins.id}`}
+                  onClick={() => ins.institution_id && setSelectedId(ins.institution_id)}
+                  className="p-3.5 hover:bg-black/[0.03] cursor-pointer flex flex-col sm:flex-row sm:items-start justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={
+                          ins.severity === 'high'
+                            ? 'bg-brand-orange text-black px-1.5 py-0.5 text-[9px] uppercase tracking-[0.1em] font-bold'
+                            : 'border border-black px-1.5 py-0.5 text-[9px] uppercase tracking-[0.1em] font-bold'
+                        }
+                      >
+                        {ins.severity}
+                      </span>
+                      <span className="text-[9px] uppercase tracking-[0.12em] font-bold text-black/60">
+                        {INSIGHT_CATEGORY_LABELS[ins.category] || ins.category}
+                      </span>
+                      <span className="text-xs font-bold">
+                        {ins.institution_name}
+                      </span>
+                      <span className="text-[10px] font-light text-black/60">
+                        {SEGMENT_LABELS[ins.segment || ''] || ins.segment}
+                        {ins.state ? ` · ${ins.state}` : ''}
+                      </span>
+                    </div>
+                    <div className="text-xs font-bold text-black">{ins.headline}</div>
+                    <div className="text-xs font-light text-black/75 leading-relaxed">{ins.detail}</div>
+                    <div className="text-[10px] font-light text-black/55 flex flex-wrap gap-3 pt-0.5">
+                      {ins.current_ocio && <span>OCIO: <strong className="font-bold text-black/80">{ins.current_ocio}</strong></span>}
+                      {ins.investment_consultant && <span>Consultant: <strong className="font-bold text-black/80">{ins.investment_consultant}</strong></span>}
+                      {ins.years_analyzed && <span>Window: {ins.years_analyzed} ({ins.years_of_history || 1} yrs)</span>}
+                    </div>
+                  </div>
+                  <div className="sm:text-right shrink-0 tabular-nums">
+                    <div className="text-xs font-bold">{fmtUsd(ins.aum_usd)}</div>
+                    {ins.opportunity_score ? (
+                      <div className="mt-1">
+                        <span className={ins.opportunity_score >= 55 ? 'chip-gain px-1.5 py-0.5 text-[10px] font-bold' : 'text-[10px] font-light text-black/60'}>
+                          Score {ins.opportunity_score.toFixed(0)}
+                        </span>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              ))}
+              {(!insightsData || insightsData.items.length === 0) && (
+                <div className="p-6 text-xs font-light text-center text-black/60">
+                  No insights generated yet for this filter — run a Stage 2 Enrichment batch in Signals &amp; Agents to analyze multi-year filings.
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {/* ── VIEW 3: COMPETITORS (REVERSE-INDEXED BY PROVIDER) ──────────── */}
         {tab === 'competitors' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             {/* Left List */}

@@ -10,6 +10,7 @@ if str(API_DIR) not in sys.path:
     sys.path.insert(0, str(API_DIR))
 
 from services.mandy.filing_extractor import FilingExtractorAgent, _classify_provider, _is_investment_vendor
+from services.mandy.insights import analyze_provider_history, compute_peer_benchmarks, generate_institution_insights
 from services.mandy.models import InstitutionRecord, IntelProfileRecord, MandateEventRecord, match_known_firms
 from services.mandy.store import MandyStore
 from services.mandy.synthesis import SynthesisScoringAgent
@@ -136,6 +137,38 @@ class TestMandyPipeline(unittest.TestCase):
             self.assertEqual(prof.investment_consultant, "Callan")
             jpm = next(m for m in prof.incumbent_managers if m["name"] == "J.P. Morgan Asset Management")
             self.assertEqual(jpm["role"], "manager")
+
+    def test_multi_year_insights_and_provider_churn(self):
+        hist = [
+            {"year": 2021, "aum_usd": 1.1e9, "return_pct": -1.5, "fee_bps": 32.0, "consultant": "NEPC", "managers": ["PIMCO", "LSV", "Wellington"]},
+            {"year": 2022, "aum_usd": 1.0e9, "return_pct": -4.2, "fee_bps": 36.0, "consultant": "NEPC", "managers": ["PIMCO", "Loomis Sayles", "Acadian"]},
+            {"year": 2023, "aum_usd": 1.05e9, "return_pct": 5.1, "fee_bps": 42.0, "consultant": "Meketa Investment Group", "managers": ["PIMCO", "NISA", "BlackRock", "Pzena"]},
+            {"year": 2024, "aum_usd": 1.08e9, "return_pct": 3.4, "fee_bps": 46.0, "consultant": "Meketa Investment Group", "managers": ["PIMCO", "NISA", "BlackRock", "Causeway"]},
+        ]
+        pstats = analyze_provider_history(hist)
+        self.assertEqual(len(pstats["consultant_switches"]), 1)
+        self.assertEqual(pstats["consultant_switches"][0]["from"], "NEPC")
+        self.assertEqual(pstats["consultant_switches"][0]["to"], "Meketa Investment Group")
+        self.assertGreaterEqual(len(pstats["manager_additions"]) + len(pstats["manager_removals"]), 4)
+
+        inst = {"id": "dol:999:001", "name": "Test Corp DB", "segment": "private_db", "aum_usd": 1.08e9, "aum_as_of_year": 2024}
+        prof = {
+            "institution_id": "dol:999:001",
+            "investment_consultant": "Meketa Investment Group",
+            "estimated_fee_bps": 46.0,
+            "total_fees_usd": 4_968_000.0,
+            "eroa_pct": 6.75,
+            "funded_ratio_pct": 97.5,
+            "historical_filings": hist,
+            "incumbent_managers": [{"name": "PIMCO"}, {"name": "NISA"}, {"name": "BlackRock"}, {"name": "Causeway"}],
+        }
+        bench = compute_peer_benchmarks([(inst, prof)])["private_db"]
+        insights, _ = generate_institution_insights(inst, prof, bench, [])
+        cats = {i["category"] for i in insights}
+        self.assertIn("performance", cats)
+        self.assertIn("fees", cats)
+        self.assertIn("provider_churn", cats)
+        self.assertIn("funding_inflection", cats)
 
 
 if __name__ == "__main__":

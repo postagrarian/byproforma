@@ -12,7 +12,7 @@ DEFAULT_SQLITE_PATH = API_DIR / "data" / "mandy.db"
 
 _JSON_COLS = {
     "mandy_institutions": {"score_breakdown", "raw_meta"},
-    "mandy_intel_profiles": {"incumbent_managers", "asset_allocation", "citations"},
+    "mandy_intel_profiles": {"incumbent_managers", "asset_allocation", "citations", "historical_filings", "insights", "peer_benchmarks"},
     "mandy_mandate_events": {"entities_mentioned"},
     "mandy_contacts": set(),
     "mandy_agent_runs": {"params"},
@@ -74,6 +74,9 @@ create table if not exists mandy_intel_profiles (
   active_rfp              integer default 0,
   dossier_summary         text,
   citations               text default '[]',
+  historical_filings      text default '[]',
+  insights                text default '[]',
+  peer_benchmarks         text default '{}',
   updated_at              text
 );
 
@@ -151,6 +154,18 @@ class MandyStore:
             self.sqlite_path.parent.mkdir(parents=True, exist_ok=True)
             with self._conn() as conn:
                 conn.executescript(_SQLITE_DDL)
+                # Additive migration for existing local mandy.db files
+                existing_cols = {
+                    row["name"]
+                    for row in conn.execute("PRAGMA table_info(mandy_intel_profiles)").fetchall()
+                }
+                for col, ddl_def in (
+                    ("historical_filings", "text default '[]'"),
+                    ("insights", "text default '[]'"),
+                    ("peer_benchmarks", "text default '{}'"),
+                ):
+                    if col not in existing_cols:
+                        conn.execute(f"ALTER TABLE mandy_intel_profiles ADD COLUMN {col} {ddl_def}")
         else:
             from db.supabase import get_client
             self._sb = get_client()
@@ -262,7 +277,8 @@ class MandyStore:
             "total_fees_usd", "estimated_fee_bps", "funded_ratio_pct",
             "discount_rate_pct", "eroa_pct", "return_1yr_pct", "return_5yr_pct",
             "return_10yr_pct", "spending_rate_pct", "net_inv_yield_pct",
-            "active_rfp", "dossier_summary", "citations", "updated_at",
+            "active_rfp", "dossier_summary", "citations",
+            "historical_filings", "insights", "peer_benchmarks", "updated_at",
         ]
         enc = self._encode_sqlite_row("mandy_intel_profiles", row)
         enc["updated_at"] = now
@@ -589,7 +605,7 @@ class MandyStore:
                            p.current_ocio, p.investment_consultant, p.custodian,
                            p.funded_ratio_pct, p.estimated_fee_bps, p.total_fees_usd,
                            p.active_rfp, p.asset_allocation, p.incumbent_managers,
-                           p.dossier_summary
+                           p.dossier_summary, p.insights, p.historical_filings
                     FROM mandy_institutions i
                     LEFT JOIN mandy_intel_profiles p ON p.institution_id = i.id
                     {where}
@@ -621,6 +637,8 @@ class MandyStore:
                 "asset_allocation": d.get("asset_allocation"),
                 "incumbent_managers": d.get("incumbent_managers"),
                 "dossier_summary": d.get("dossier_summary"),
+                "insights": d.get("insights"),
+                "historical_filings": d.get("historical_filings"),
             })
             inst["profile"] = prof if any(v for k, v in prof.items() if k != "active_rfp") or prof.get("active_rfp") else None
             results.append(inst)
@@ -833,6 +851,75 @@ class MandyStore:
 
         out.sort(key=lambda x: (-x["mandate_count"], -x["total_aum_usd"]))
         return out[:limit]
+
+    def get_all_enriched_pairs(self) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
+        """Return (institution, profile) pairs for all institutions that have a profile."""
+        if self.backend == "supabase":
+            insts = self._sb_select_all("mandy_institutions", "*")
+            profs = self._sb_select_all("mandy_intel_profiles", "*")
+            imap = {r["id"]: r for r in insts}
+            return [(imap[p["institution_id"]], p) for p in profs if p["institution_id"] in imap]
+        with self._conn() as conn:
+            p_rows = conn.execute("SELECT * FROM mandy_intel_profiles").fetchall()
+            i_rows = conn.execute("SELECT * FROM mandy_institutions").fetchall()
+        imap = {r["id"]: self._decode_row("mandy_institutions", dict(r)) for r in i_rows}
+        pairs: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
+        for pr in p_rows:
+            p = self._decode_row("mandy_intel_profiles", dict(pr))
+            iid = p["institution_id"]
+            if iid in imap:
+                pairs.append((imap[iid], p))
+        return pairs
+
+    def get_insights(
+        self,
+        category: Optional[str] = None,
+        severity: Optional[str] = None,
+        segment: Optional[str] = None,
+        limit: int = 120,
+    ) -> Dict[str, Any]:
+        """Return cross-sectional peer benchmarks and ranked actionable insights across all enriched prospects."""
+        pairs = self.get_all_enriched_pairs()
+        sev_rank = {"high": 0, "medium": 1, "info": 2}
+        items: List[Dict[str, Any]] = []
+        benchmarks_by_seg: Dict[str, Dict[str, Any]] = {}
+        counts_by_cat: Dict[str, int] = {}
+
+        for inst, prof in pairs:
+            seg = inst.get("segment") or "unknown"
+            pb = prof.get("peer_benchmarks") or {}
+            if pb and seg not in benchmarks_by_seg:
+                benchmarks_by_seg[seg] = pb
+            if segment and seg != segment:
+                continue
+            for ins in (prof.get("insights") or []):
+                cat = ins.get("category") or "general"
+                counts_by_cat[cat] = counts_by_cat.get(cat, 0) + 1
+                if category and cat != category:
+                    continue
+                if severity and ins.get("severity") != severity:
+                    continue
+                items.append({
+                    **ins,
+                    "institution_id": inst["id"],
+                    "institution_name": inst["name"],
+                    "segment": seg,
+                    "sub_segment": inst.get("sub_segment"),
+                    "state": inst.get("state"),
+                    "aum_usd": inst.get("aum_usd"),
+                    "opportunity_score": inst.get("opportunity_score") or 0,
+                    "current_ocio": prof.get("current_ocio"),
+                    "investment_consultant": prof.get("investment_consultant"),
+                    "years_of_history": len(prof.get("historical_filings") or []),
+                })
+
+        items.sort(key=lambda x: (sev_rank.get(x.get("severity") or "info", 2), -(x.get("aum_usd") or 0)))
+        return {
+            "total_insights": len(items),
+            "counts_by_category": counts_by_cat,
+            "peer_benchmarks": benchmarks_by_seg,
+            "items": items[:limit],
+        }
 
     def find_institution_by_name_match(self, text: str) -> Optional[Dict[str, Any]]:
         """Match a trade press headline or mention against the institution registry."""

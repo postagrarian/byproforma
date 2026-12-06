@@ -360,6 +360,9 @@ class IntelProfileRecord:
     active_rfp: bool = False
     dossier_summary: Optional[str] = None
     citations: List[Dict[str, Any]] = field(default_factory=list)
+    historical_filings: List[Dict[str, Any]] = field(default_factory=list)
+    insights: List[Dict[str, Any]] = field(default_factory=list)
+    peer_benchmarks: Dict[str, Any] = field(default_factory=dict)
 
     def to_row(self) -> Dict[str, Any]:
         return asdict(self)

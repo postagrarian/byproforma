@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from services.mandy.base import BaseAgent
+from services.mandy.insights import compute_peer_benchmarks, generate_institution_insights
 from services.mandy.models import PRIMARY_CONSULTANTS
 
 
@@ -183,6 +184,16 @@ class SynthesisScoringAgent(BaseAgent):
         if any(e.get("event_type") == "termination" for e in events):
             add(8.0, "Recent Mandate Turnover", "Recent manager/consultant termination reported")
 
+        # 9. Multi-year Insights signals (performance lag, high fees, active provider switching)
+        ins_list = profile.get("insights") or []
+        ins_cats = {i.get("category") for i in ins_list if i.get("severity") in ("high", "medium")}
+        if "performance" in ins_cats:
+            add(10.0, "Performance Lag vs Peers / Hurdle", "Multi-year filings show trailing returns or yield vs peer group")
+        if "fees" in ins_cats:
+            add(8.0, "Above-Peer / Rising Fee Load", "Disclosed fees sit meaningfully above segment peer median")
+        if "provider_churn" in ins_cats:
+            add(10.0, "Active Provider Switching", "Multi-year filings show recurring advisor/manager changes")
+
         return round(min(100.0, score), 1), breakdown
 
     def _build_dossier(
@@ -260,8 +271,13 @@ class SynthesisScoringAgent(BaseAgent):
         else:
             insts, _ = self.store.list_institutions(segment=segment, sort_by="aum_desc", limit=limit)
 
+        # Compute cross-sectional peer benchmarks across ALL enriched profiles in store
+        all_pairs = self.store.get_all_enriched_pairs()
+        peer_benchmarks = compute_peer_benchmarks(all_pairs)
+
         now_iso = datetime.now(timezone.utc).isoformat()
         processed = 0
+        insights_total = 0
         updated_insts: List[Dict[str, Any]] = []
 
         for inst in insts:
@@ -271,6 +287,20 @@ class SynthesisScoringAgent(BaseAgent):
             contacts = self.store.get_contacts(inst["id"])
 
             profile = self._reconcile_events_into_profile(inst, profile, events)
+
+            # Generate quantified multi-year competitive insights & peer comparison
+            seg_bench = peer_benchmarks.get(inst.get("segment") or "unknown", {})
+            insights_list, hist_metrics = generate_institution_insights(inst, profile, seg_bench, events)
+            profile["insights"] = insights_list
+            profile["peer_benchmarks"] = seg_bench
+            if hist_metrics.get("ocio_tenure_years") and not profile.get("ocio_tenure_years"):
+                profile["ocio_tenure_years"] = float(hist_metrics["ocio_tenure_years"])
+            if hist_metrics.get("consultant_tenure_years") and not profile.get("consultant_tenure_years"):
+                profile["consultant_tenure_years"] = float(hist_metrics["consultant_tenure_years"])
+            if hist_metrics.get("return_5yr_ann_pct") is not None and profile.get("return_5yr_pct") is None:
+                profile["return_5yr_pct"] = hist_metrics["return_5yr_ann_pct"]
+            insights_total += len(insights_list)
+
             score, breakdown = self._compute_opportunity_score(inst, profile, contacts, events)
             dossier = self._build_dossier(inst, profile, contacts, events, score)
 
@@ -288,4 +318,5 @@ class SynthesisScoringAgent(BaseAgent):
         return {
             "processed": processed,
             "upserted": upserted,
+            "insights_generated": insights_total,
         }
