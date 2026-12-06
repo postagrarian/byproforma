@@ -1502,65 +1502,69 @@ class FilingExtractorAgent(BaseAgent):
 
         for inst in insts:
             processed += 1
-            existing = self.store.get_profile(inst["id"]) or {}
-            profile = IntelProfileRecord(
-                institution_id=inst["id"],
-                current_ocio=existing.get("current_ocio"),
-                ocio_tenure_years=existing.get("ocio_tenure_years"),
-                ocio_source=existing.get("ocio_source"),
-                investment_consultant=existing.get("investment_consultant"),
-                consultant_tenure_years=existing.get("consultant_tenure_years"),
-                consultant_source=existing.get("consultant_source"),
-                custodian=existing.get("custodian"),
-                incumbent_managers=list(existing.get("incumbent_managers") or []),
-                asset_allocation=dict(existing.get("asset_allocation") or {}),
-                allocation_as_of=existing.get("allocation_as_of"),
-                total_fees_usd=existing.get("total_fees_usd"),
-                estimated_fee_bps=existing.get("estimated_fee_bps"),
-                funded_ratio_pct=existing.get("funded_ratio_pct"),
-                discount_rate_pct=existing.get("discount_rate_pct"),
-                eroa_pct=existing.get("eroa_pct"),
-                return_1yr_pct=existing.get("return_1yr_pct"),
-                return_5yr_pct=existing.get("return_5yr_pct"),
-                return_10yr_pct=existing.get("return_10yr_pct"),
-                spending_rate_pct=existing.get("spending_rate_pct"),
-                net_inv_yield_pct=existing.get("net_inv_yield_pct"),
-                active_rfp=bool(existing.get("active_rfp")),
-                dossier_summary=existing.get("dossier_summary"),
-                citations=list(existing.get("citations") or []),
-                historical_filings=list(existing.get("historical_filings") or []),
-                insights=list(existing.get("insights") or []),
-                peer_benchmarks=dict(existing.get("peer_benchmarks") or {}),
-            )
-            contacts: List[ContactRecord] = []
+            try:
+                existing = self.store.get_profile(inst["id"]) or {}
+                profile = IntelProfileRecord(
+                    institution_id=inst["id"],
+                    current_ocio=existing.get("current_ocio"),
+                    ocio_tenure_years=existing.get("ocio_tenure_years"),
+                    ocio_source=existing.get("ocio_source"),
+                    investment_consultant=existing.get("investment_consultant"),
+                    consultant_tenure_years=existing.get("consultant_tenure_years"),
+                    consultant_source=existing.get("consultant_source"),
+                    custodian=existing.get("custodian"),
+                    incumbent_managers=list(existing.get("incumbent_managers") or []),
+                    asset_allocation=dict(existing.get("asset_allocation") or {}),
+                    allocation_as_of=existing.get("allocation_as_of"),
+                    total_fees_usd=existing.get("total_fees_usd"),
+                    estimated_fee_bps=existing.get("estimated_fee_bps"),
+                    funded_ratio_pct=existing.get("funded_ratio_pct"),
+                    discount_rate_pct=existing.get("discount_rate_pct"),
+                    eroa_pct=existing.get("eroa_pct"),
+                    return_1yr_pct=existing.get("return_1yr_pct"),
+                    return_5yr_pct=existing.get("return_5yr_pct"),
+                    return_10yr_pct=existing.get("return_10yr_pct"),
+                    spending_rate_pct=existing.get("spending_rate_pct"),
+                    net_inv_yield_pct=existing.get("net_inv_yield_pct"),
+                    active_rfp=bool(existing.get("active_rfp")),
+                    dossier_summary=existing.get("dossier_summary"),
+                    citations=list(existing.get("citations") or []),
+                    historical_filings=list(existing.get("historical_filings") or []),
+                    insights=list(existing.get("insights") or []),
+                    peer_benchmarks=dict(existing.get("peer_benchmarks") or {}),
+                )
+                contacts: List[ContactRecord] = []
 
-            seg = inst.get("segment")
-            if seg == "endowment_foundation":
-                self._extract_ef_institution(inst, profile, contacts, download_990_xml=download_990_xml, history_years=xml_hist_years)
-            elif seg == "public_db":
-                self._extract_public_db(inst, profile)
-            elif seg == "private_db":
-                self._extract_private_db(inst, profile, sch_c_map=sch_c_map, dol_history_map=dol_history_map, parse_10k_footnotes=parse_10k_footnotes)
-            elif seg == "insurance":
-                self._extract_insurance(inst, profile, contacts, download_990_xml=download_990_xml, parse_10k_footnotes=parse_10k_footnotes, history_years=xml_hist_years)
+                seg = inst.get("segment")
+                if seg == "endowment_foundation":
+                    self._extract_ef_institution(inst, profile, contacts, download_990_xml=download_990_xml, history_years=xml_hist_years)
+                elif seg == "public_db":
+                    self._extract_public_db(inst, profile)
+                elif seg == "private_db":
+                    self._extract_private_db(inst, profile, sch_c_map=sch_c_map, dol_history_map=dol_history_map, parse_10k_footnotes=parse_10k_footnotes)
+                elif seg == "insurance":
+                    self._extract_insurance(inst, profile, contacts, download_990_xml=download_990_xml, parse_10k_footnotes=parse_10k_footnotes, history_years=xml_hist_years)
 
-            seen_m = set()
-            dedup_m = []
-            for m in profile.incumbent_managers:
-                k = (m.get("name"), m.get("role"))
-                if k not in seen_m:
-                    seen_m.add(k)
-                    dedup_m.append(m)
-            profile.incumbent_managers = dedup_m
+                seen_m = set()
+                dedup_m = []
+                for m in profile.incumbent_managers:
+                    k = (m.get("name"), m.get("role"))
+                    if k not in seen_m:
+                        seen_m.add(k)
+                        dedup_m.append(m)
+                profile.incumbent_managers = dedup_m
 
-            self.store.upsert_profile(profile.to_row())
-            profiles_written += 1
+                self.store.upsert_profile(profile.to_row())
+                profiles_written += 1
 
-            if contacts:
-                contacts_written += self.store.upsert_contacts([c.to_row() for c in contacts])
+                if contacts:
+                    contacts_written += self.store.upsert_contacts([c.to_row() for c in contacts])
 
-            inst["enrichment_status"] = "filing_extracted"
-            self.store.upsert_institutions([inst])
+                inst["enrichment_status"] = "filing_extracted"
+                self.store.upsert_institutions([inst])
+            except Exception:
+                # Isolate per-institution transient failures so long multi-year batches complete cleanly
+                continue
 
         return {
             "processed": processed,

@@ -170,6 +170,23 @@ class MandyStore:
             from db.supabase import get_client
             self._sb = get_client()
 
+    def _reset_sb(self) -> None:
+        """Reset cached Supabase client after idle HTTP/2 disconnect on long background batches."""
+        import db.supabase as sb_mod
+        sb_mod._client = None
+        self._sb = sb_mod.get_client()
+
+    def _sb_call(self, fn):
+        """Execute a Supabase call with 1 automatic reconnect retry on transient disconnects."""
+        try:
+            return fn(self._sb)
+        except Exception as exc:
+            msg = str(exc).lower()
+            if any(k in msg for k in ("server disconnected", "connection", "broken pipe", "reset by peer", "remoteprotocol", "timeout")):
+                self._reset_sb()
+                return fn(self._sb)
+            raise
+
     def _conn(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.sqlite_path), timeout=30.0)
         conn.row_factory = sqlite3.Row
@@ -215,7 +232,8 @@ class MandyStore:
                 payload.append(item)
             # Chunk into 200-row batches for PostgREST safety
             for i in range(0, len(payload), 200):
-                self._sb.table("mandy_institutions").upsert(payload[i : i + 200], on_conflict="id").execute()
+                chunk = payload[i : i + 200]
+                self._sb_call(lambda sb, c=chunk: sb.table("mandy_institutions").upsert(c, on_conflict="id").execute())
             return len(payload)
 
         cols = [
@@ -267,7 +285,7 @@ class MandyStore:
         if self.backend == "supabase":
             payload = dict(row)
             payload["updated_at"] = now
-            self._sb.table("mandy_intel_profiles").upsert(payload, on_conflict="institution_id").execute()
+            self._sb_call(lambda sb: sb.table("mandy_intel_profiles").upsert(payload, on_conflict="institution_id").execute())
             return
 
         cols = [
@@ -295,7 +313,8 @@ class MandyStore:
         if self.backend == "supabase":
             payload = [dict(r, created_at=r.get("created_at") or now) for r in rows]
             for i in range(0, len(payload), 200):
-                self._sb.table("mandy_mandate_events").upsert(payload[i : i + 200], on_conflict="id").execute()
+                chunk = payload[i : i + 200]
+                self._sb_call(lambda sb, c=chunk: sb.table("mandy_mandate_events").upsert(c, on_conflict="id").execute())
             return len(payload)
 
         cols = [
@@ -322,7 +341,8 @@ class MandyStore:
         if self.backend == "supabase":
             payload = [dict(r, updated_at=now) for r in rows]
             for i in range(0, len(payload), 200):
-                self._sb.table("mandy_contacts").upsert(payload[i : i + 200], on_conflict="id").execute()
+                chunk = payload[i : i + 200]
+                self._sb_call(lambda sb, c=chunk: sb.table("mandy_contacts").upsert(c, on_conflict="id").execute())
             return len(payload)
 
         cols = [
@@ -382,13 +402,13 @@ class MandyStore:
     ) -> None:
         now = _now_iso()
         if self.backend == "supabase":
-            self._sb.table("mandy_agent_runs").update({
+            self._sb_call(lambda sb: sb.table("mandy_agent_runs").update({
                 "status": status,
                 "items_processed": items_processed,
                 "items_upserted": items_upserted,
                 "error_message": error_message,
                 "finished_at": now,
-            }).eq("id", run_id).execute()
+            }).eq("id", run_id).execute())
             return
         with self._conn() as conn:
             conn.execute(
@@ -402,7 +422,7 @@ class MandyStore:
 
     def get_institution(self, institution_id: str) -> Optional[Dict[str, Any]]:
         if self.backend == "supabase":
-            res = self._sb.table("mandy_institutions").select("*").eq("id", institution_id).limit(1).execute()
+            res = self._sb_call(lambda sb: sb.table("mandy_institutions").select("*").eq("id", institution_id).limit(1).execute())
             return res.data[0] if res.data else None
         with self._conn() as conn:
             row = conn.execute("SELECT * FROM mandy_institutions WHERE id = ?", (institution_id,)).fetchone()
@@ -410,7 +430,7 @@ class MandyStore:
 
     def get_profile(self, institution_id: str) -> Optional[Dict[str, Any]]:
         if self.backend == "supabase":
-            res = self._sb.table("mandy_intel_profiles").select("*").eq("institution_id", institution_id).limit(1).execute()
+            res = self._sb_call(lambda sb: sb.table("mandy_intel_profiles").select("*").eq("institution_id", institution_id).limit(1).execute())
             return res.data[0] if res.data else None
         with self._conn() as conn:
             row = conn.execute("SELECT * FROM mandy_intel_profiles WHERE institution_id = ?", (institution_id,)).fetchone()
@@ -659,7 +679,7 @@ class MandyStore:
         out: List[Dict[str, Any]] = []
         start = 0
         while True:
-            res = self._sb.table(table).select(columns).range(start, start + page_size - 1).execute()
+            res = self._sb_call(lambda sb, s=start: sb.table(table).select(columns).range(s, s + page_size - 1).execute())
             batch = res.data or []
             out.extend(batch)
             if len(batch) < page_size:
