@@ -62,11 +62,47 @@ class SupabaseBackend:
             start += page_size
         return out
 
+    def _existing_institution_status(self, ids: List[str]) -> Dict[str, Dict[str, Any]]:
+        """Fetch current enrichment_status/last_enriched_at for the given ids."""
+        out: Dict[str, Dict[str, Any]] = {}
+        for i in range(0, len(ids), 500):
+            chunk = ids[i : i + 500]
+            res = self._call(
+                lambda sb, c=chunk: sb.table("mandy_institutions")
+                .select("id,enrichment_status,last_enriched_at")
+                .in_("id", c)
+                .execute()
+            )
+            for row in (getattr(res, "data", None) or []):
+                out[row["id"]] = row
+        return out
+
     def upsert_institutions(self, rows: List[Dict[str, Any]]) -> int:
         if not rows:
             return 0
         now = _now_iso()
-        payload = [dict(r, updated_at=now) for r in rows]
+        # PostgREST upsert replaces every submitted column, which would
+        # downgrade enrichment_status when scouts/filing agents re-upsert.
+        # Mirror the SQLite CASE merge: never lose 'enriched'; only upgrade
+        # 'discovered' -> 'filing_extracted'; keep last_enriched_at when
+        # the incoming row doesn't carry one.
+        existing = self._existing_institution_status([r["id"] for r in rows if r.get("id")])
+        payload = []
+        for r in rows:
+            row = dict(r, updated_at=now)
+            cur = existing.get(row.get("id"))
+            if cur is not None:
+                new_status = row.get("enrichment_status")
+                cur_status = cur.get("enrichment_status")
+                if new_status == "enriched":
+                    pass
+                elif new_status == "filing_extracted" and cur_status == "discovered":
+                    pass
+                else:
+                    row["enrichment_status"] = cur_status
+                if row.get("last_enriched_at") is None and cur.get("last_enriched_at"):
+                    row["last_enriched_at"] = cur["last_enriched_at"]
+            payload.append(row)
         for i in range(0, len(payload), 200):
             chunk = payload[i : i + 200]
             self._call(lambda sb, c=chunk: sb.table("mandy_institutions").upsert(c, on_conflict="id").execute())
