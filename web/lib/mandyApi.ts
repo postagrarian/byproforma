@@ -1,5 +1,3 @@
-import { PALETTE } from './palette'
-
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 
 async function mandyFetch<T>(path: string, init?: RequestInit): Promise<T> {
@@ -21,9 +19,49 @@ export interface MandySummary {
   active_rfp_count: number
   total_events: number
   total_contacts?: number
+  unique_entity_bundles?: number
+  multi_entity_groups?: number
   by_segment: Record<string, { count: number; total_aum_usd: number; enriched: number }>
   top_ocios: [string, number][]
   top_consultants: [string, number][]
+}
+
+export interface MandyFidelityFactor {
+  factor: string
+  points: number
+  max_points: number
+  detail: string
+}
+
+export interface MandyFidelity {
+  score: number
+  grade: 'High' | 'Moderate' | 'Low' | string
+  summary: string
+  factors: MandyFidelityFactor[]
+}
+
+export interface MandyBundleInfo {
+  bundle_key: string
+  bundle_label: string
+  bundle_count: number
+  bundle_aum_usd: number
+  bundle_segments: string[]
+  member_ids: string[]
+}
+
+export interface MandyRelatedEntity {
+  id: string
+  name: string
+  segment: string
+  sub_segment?: string | null
+  state?: string | null
+  aum_usd?: number | null
+  aum_as_of_year?: number | null
+  opportunity_score: number
+  enrichment_status: string
+  ein?: string | null
+  cik?: string | null
+  dol_plan_num?: string | null
 }
 
 export interface MandyManager {
@@ -170,6 +208,9 @@ export interface MandyInstitution {
   source_url?: string | null
   last_enriched_at?: string | null
   profile?: MandyProfile | null
+  fidelity?: MandyFidelity | null
+  bundle?: MandyBundleInfo | null
+  bundle_children?: MandyRelatedEntity[]
 }
 
 export interface MandyEvent {
@@ -206,6 +247,9 @@ export interface MandyDossier {
   profile: MandyProfile | null
   contacts: MandyContact[]
   events: MandyEvent[]
+  fidelity?: MandyFidelity | null
+  bundle?: MandyBundleInfo | null
+  related_entities?: MandyRelatedEntity[]
 }
 
 export interface MandyCompetitorClient {
@@ -251,24 +295,24 @@ export const SEGMENT_LABELS: Record<string, string> = {
 }
 
 export const SEGMENT_COLORS: Record<string, string> = {
-  endowment_foundation: PALETTE.ink,
-  private_db: PALETTE.orange,
-  public_db: PALETTE.blue,
-  insurance: PALETTE.slate,
+  endowment_foundation: '#2563EB',
+  private_db: '#0F172A',
+  public_db: '#0D9488',
+  insurance: '#D97706',
 }
 
 export const ALLOC_COLORS: Record<string, string> = {
-  public_equity: PALETTE.ink,
-  fixed_income: PALETTE.slate,
-  private_equity: PALETTE.orange,
-  private_equity_alts: PALETTE.orange,
-  other_alternatives_990: PALETTE.orange,
-  real_assets: PALETTE.brown,
-  hedge_funds: PALETTE.blue,
-  private_credit: '#555555',
-  public_securities_990: PALETTE.ink,
-  pooled_funds_master_trust: PALETTE.blue,
-  cash_other: '#cccccc',
+  public_equity: '#1D4ED8',
+  fixed_income: '#475569',
+  private_equity: '#D97706',
+  private_equity_alts: '#D97706',
+  other_alternatives_990: '#EA580C',
+  real_assets: '#0D9488',
+  hedge_funds: '#6366F1',
+  private_credit: '#7C3AED',
+  public_securities_990: '#1D4ED8',
+  pooled_funds_master_trust: '#0284C7',
+  cash_other: '#CBD5E1',
 }
 
 export function fmtUsd(v?: number | null): string {
@@ -285,20 +329,42 @@ export function fmtSubSegment(s?: string | null): string {
   return s.replace(/_/g, ' ').replace(/\bdb\b/gi, 'DB').replace(/\bpc\b/gi, 'P&C')
 }
 
+export function fmtDuration(start?: string | null, end?: string | null): string {
+  if (!start || !end) return '—'
+  const s = Date.parse(start)
+  const e = Date.parse(end)
+  if (Number.isNaN(s) || Number.isNaN(e) || e < s) return '—'
+  const secs = Math.round((e - s) / 1000)
+  if (secs < 60) return `${secs}s`
+  const mins = Math.floor(secs / 60)
+  const rem = secs % 60
+  return `${mins}m ${rem}s`
+}
+
 export function getSummary() {
   return mandyFetch<MandySummary>('/summary')
 }
 
-export function getInstitutions(params: Record<string, string | number | boolean | undefined>) {
+export function buildInstitutionQuery(params: Record<string, string | number | boolean | undefined>) {
   const qs = new URLSearchParams()
   for (const [k, v] of Object.entries(params)) {
     if (v !== undefined && v !== '' && v !== null) {
       qs.set(k, String(v))
     }
   }
+  return qs.toString()
+}
+
+export function getInstitutions(params: Record<string, string | number | boolean | undefined>) {
+  const query = buildInstitutionQuery(params)
   return mandyFetch<{ total: number; limit: number; offset: number; items: MandyInstitution[] }>(
-    `/institutions?${qs.toString()}`
+    `/institutions?${query}`
   )
+}
+
+export function getExportCsvUrl(params: Record<string, string | number | boolean | undefined>) {
+  const query = buildInstitutionQuery(params)
+  return `${API_BASE}/mandy/export?${query}`
 }
 
 export function getInstitutionDossier(id: string) {
@@ -309,12 +375,14 @@ export function getCompetitors(limit = 80) {
   return mandyFetch<MandyCompetitor[]>(`/competitors?limit=${limit}`)
 }
 
-export function getInsights(params: {
-  category?: string
-  severity?: string
-  segment?: string
-  limit?: number
-} = {}) {
+export function getInsights(
+  params: {
+    category?: string
+    severity?: string
+    segment?: string
+    limit?: number
+  } = {}
+) {
   const qs = new URLSearchParams()
   if (params.category) qs.set('category', params.category)
   if (params.severity) qs.set('severity', params.severity)
@@ -331,6 +399,10 @@ export function getEvents(eventType?: string, limit = 80) {
 
 export function getRuns(limit = 30) {
   return mandyFetch<MandyAgentRun[]>(`/runs?limit=${limit}`)
+}
+
+export function getActiveJobs() {
+  return mandyFetch<{ active_jobs: string[] }>('/jobs')
 }
 
 export function triggerScouts(segments?: string[]) {
@@ -357,4 +429,27 @@ export function triggerMarketSweep() {
   return mandyFetch<{ status: string }>('/run/market-sweep', {
     method: 'POST',
   })
+}
+
+export function triggerDeepDive(
+  institutionId: string,
+  body: {
+    website_url?: string
+    custom_query?: string
+    include_related?: boolean
+    download_990_xml?: boolean
+    load_dol_sch_c?: boolean
+    run_web_intel?: boolean
+    scrape_websites?: boolean
+    parse_10k_footnotes?: boolean
+  } = {}
+) {
+  return mandyFetch<{ status: string; stage: string; institution_id: string }>(
+    `/institutions/${encodeURIComponent(institutionId)}/deep-dive`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }
+  )
 }

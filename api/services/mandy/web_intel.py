@@ -5,14 +5,17 @@ import io
 import os
 import re
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urljoin, urlparse
+
 from dotenv import load_dotenv
 
 from services.mandy.base import BaseAgent
-from services.mandy.filing_extractor import extract_allocation_from_prose
+from services.mandy.extractors.classification import extract_allocation_from_prose
 from services.mandy.models import (
     ContactRecord,
     MandateEventRecord,
@@ -23,7 +26,6 @@ from services.mandy.models import (
 )
 from services.mandy.store import API_DIR
 
-# Ensure api/.env is loaded when invoked via CLI scripts
 load_dotenv(API_DIR / ".env")
 
 
@@ -51,8 +53,8 @@ class _VisibleTextParser(HTMLParser):
             self._skip = False
         elif t == "a" and self._cur_href:
             txt = " ".join(self._cur_link_text).strip()
-            if txt:
-                self.links.append((txt, self._cur_href))
+            if txt or (self._cur_href or "").lower().endswith(".pdf"):
+                self.links.append((txt or self._cur_href, self._cur_href))
             self._cur_href = None
             self._cur_link_text = []
 
@@ -100,22 +102,39 @@ def classify_headline(headline: str, snippet: str = "") -> Tuple[str, float, Lis
     entities = match_known_firms(text)
     size_usd = extract_mandate_size_usd(text)
 
-    if re.search(r"\b(rfp|request for proposal|issues? (?:an? )?rfp|seeks? (?:an? )?(?:ocio|investment consultant|general consultant|manager)|launches? (?:an? )?(?:ocio|consultant|manager) search|in search of (?:an? )?ocio)\b", low):
+    if re.search(
+        r"\b(rfp|request for proposal|issues? (?:an? )?rfp|seeks? (?:an? )?(?:ocio|investment consultant|general consultant|manager)|launches? (?:an? )?(?:ocio|consultant|manager) search|in search of (?:an? )?ocio)\b",
+        low,
+    ):
         return "rfp", 0.92, entities, size_usd
 
-    if re.search(r"\b(ocio firm|investment firm|asset manager|consulting firm)\b", low) and re.search(r"\b(president|ceo|chief executive|partner|board of directors)\b", low):
+    if re.search(r"\b(ocio firm|investment firm|asset manager|consulting firm)\b", low) and re.search(
+        r"\b(president|ceo|chief executive|partner|board of directors)\b", low
+    ):
         return "news", 0.60, entities, size_usd
 
-    if re.search(r"\b(replaces?|terminates?|drops?|parts? ways|ousts?|fires?|switches? from)\b", low) and (
-        entities or any(k in low for k in ("ocio", "consultant", "manager", "advisor", "adviser"))
-    ) and not re.search(r"\b(job blast|making moves)\b", low):
+    if (
+        re.search(r"\b(replaces?|terminates?|drops?|parts? ways|ousts?|fires?|switches? from)\b", low)
+        and (entities or any(k in low for k in ("ocio", "consultant", "manager", "advisor", "adviser")))
+        and not re.search(r"\b(job blast|making moves)\b", low)
+    ):
         return "termination", 0.88, entities, size_usd
 
-    is_it_cio = bool(re.search(r"\b(chief information officer|healthcare it|orbie|cybersecurity|software|cloud|digital transformation|cio\.com|it news)\b", low))
+    is_it_cio = bool(
+        re.search(
+            r"\b(chief information officer|healthcare it|orbie|cybersecurity|software|cloud|digital transformation|cio\.com|it news)\b",
+            low,
+        )
+    )
     is_inv_cio = bool(re.search(r"\b(chief investment officer|head of investments|director of investments)\b", low)) or (
         bool(re.search(r"\bcio\b", low))
         and not is_it_cio
-        and bool(re.search(r"\b(pension|endowment|foundation|retirement|investment|fund|ocio|asset|portfolio|trust|institutional)\b", low))
+        and bool(
+            re.search(
+                r"\b(pension|endowment|foundation|retirement|investment|fund|ocio|asset|portfolio|trust|institutional)\b",
+                low,
+            )
+        )
     )
     if is_inv_cio and re.search(
         r"\b(departs?|departing|steps? down|retires?|retiring|resigns?|leaves?|leaving|named|names|hires?|appoints?|appointed|joins?|taps?|promotes?)\b",
@@ -140,7 +159,9 @@ def classify_headline(headline: str, snippet: str = "") -> Tuple[str, float, Lis
             return "consultant_hire", 0.82, entities, size_usd
         return "manager_hire", 0.82, entities, size_usd
 
-    if re.search(r"\b(ocio|outsourced cio)\b", low) and re.search(r"\b(review|considers?|mulls?|explores?|weighs?|evaluat|rfp|search)\b", low):
+    if re.search(r"\b(ocio|outsourced cio)\b", low) and re.search(
+        r"\b(review|considers?|mulls?|explores?|weighs?|evaluat|rfp|search)\b", low
+    ):
         return "mandate_review", 0.80, entities, size_usd
 
     return "news", 0.55, entities, size_usd
@@ -154,10 +175,6 @@ def split_gnews_title(raw_title: str) -> Tuple[str, str]:
 
 
 def is_industry_survey_document(title: str, text: str, matched_firms: List[str]) -> bool:
-    """
-    Detect industry OCIO directories / buyer's guides / ranking surveys that mention 4+
-    competing OCIO/consultant platforms so they are not misattributed to one institution.
-    """
     comb_low = f"{title} {text[:2500]}".lower()
     survey_markers = (
         "ocio survey",
@@ -182,16 +199,7 @@ def is_industry_survey_document(title: str, text: str, matched_firms: List[str])
 class WebIntelAgent(BaseAgent):
     """
     Stage 2 Agent #6 — Public Web, Serper Google/PDF Discovery & Trade Press Scraper.
-
-    Extracts OCIO/consultant relationships, incumbent managers, asset allocations,
-    RFPs, and mandate changes from:
-      1) Serper.dev Google Search (when SERPER_API_KEY is configured):
-         - Service provider discovery (OCIO, consultant, asset manager disclosures)
-         - `filetype:pdf` discovery & `pypdf` parsing of IPS, ACFR, Audited Financial Statements,
-           and Board Minutes PDFs!
-      2) Paywalled & public trade press headlines via Google News RSS
-         (Pensions & Investments, Chief Investment Officer, FIN News, Institutional Investor, FundFire).
-      3) Public institutional website scraping.
+    Runs per-institution web/RSS/PDF enrichment concurrently with batch persistence.
     """
 
     agent_name = "WebIntelAgent"
@@ -212,13 +220,11 @@ class WebIntelAgent(BaseAgent):
         super().__init__(store, http=http)
         self.serper_api_key = os.environ.get("SERPER_API_KEY", "").strip()
 
-    # ── Serper.dev Google & PDF Discovery ────────────────────────────────────
-
     def _serper_search(self, query: str, num: int = 6) -> List[Dict[str, Any]]:
         if not self.serper_api_key:
             return []
         try:
-            resp = self.http.session.post(
+            resp = self.http.post(
                 "https://google.serper.dev/search",
                 headers={"X-API-KEY": self.serper_api_key, "Content-Type": "application/json"},
                 json={"q": query, "num": num, "gl": "us", "hl": "en"},
@@ -231,13 +237,10 @@ class WebIntelAgent(BaseAgent):
             return []
 
     def _extract_pdf_intel(self, pdf_url: str, max_bytes: int = 12_000_000, max_pages: int = 60) -> Dict[str, Any]:
-        """
-        Download a discovered institutional PDF (IPS, ACFR, Audited Financials, Board Minutes),
-        scan relevant pages via pypdf, and extract asset allocation + OCIO/consultant/managers.
-        """
         try:
             import logging
             from pypdf import PdfReader
+
             logging.getLogger("pypdf").setLevel(logging.ERROR)
         except ImportError:
             return {}
@@ -261,7 +264,10 @@ class WebIntelAgent(BaseAgent):
             return {}
 
         relevant_pages: List[Tuple[int, str]] = []
-        keywords = ("asset allocation", "target allocation", "investment consultant", "ocio", "outsourced cio", "investment manager", "investment policy", "external manager")
+        keywords = (
+            "asset allocation", "target allocation", "investment consultant", "ocio",
+            "outsourced cio", "investment manager", "investment policy", "external manager",
+        )
         for idx, page in enumerate(reader.pages[:max_pages]):
             try:
                 txt = page.extract_text() or ""
@@ -284,8 +290,22 @@ class WebIntelAgent(BaseAgent):
         ocio_hit = None
         cons_hit = None
         for firm in firms:
-            pat_ocio = re.compile(r"(?:ocio|outsourced\s+cio|discretionary).{0,120}" + re.escape(firm) + r"|" + re.escape(firm) + r".{0,120}(?:ocio|outsourced\s+cio|discretionary)", re.I)
-            pat_cons = re.compile(r"(?:investment\s+consultant|general\s+consultant|investment\s+advis).{0,120}" + re.escape(firm) + r"|" + re.escape(firm) + r".{0,120}(?:investment\s+consultant|general\s+consultant)", re.I)
+            pat_ocio = re.compile(
+                r"(?:ocio|outsourced\s+cio|discretionary).{0,120}"
+                + re.escape(firm)
+                + r"|"
+                + re.escape(firm)
+                + r".{0,120}(?:ocio|outsourced\s+cio|discretionary)",
+                re.I,
+            )
+            pat_cons = re.compile(
+                r"(?:investment\s+consultant|general\s+consultant|investment\s+advis).{0,120}"
+                + re.escape(firm)
+                + r"|"
+                + re.escape(firm)
+                + r".{0,120}(?:investment\s+consultant|general\s+consultant)",
+                re.I,
+            )
             if pat_ocio.search(combined) and not ocio_hit:
                 ocio_hit = firm
             elif (pat_cons.search(combined) or firm in PRIMARY_CONSULTANTS) and not cons_hit:
@@ -300,14 +320,65 @@ class WebIntelAgent(BaseAgent):
             "firms": firms,
         }
 
-    def _serper_enrich_institution(
+    def _apply_pdf_intel_to_profile(
+        self,
+        prof: Dict[str, Any],
+        managers: List[Dict[str, Any]],
+        cits: List[Dict[str, Any]],
+        pdf_info: Dict[str, Any],
+        title: str,
+        link: str,
+        source_label: str,
+    ) -> None:
+        alloc_cur = prof.get("asset_allocation") or {}
+        if pdf_info.get("asset_allocation") and (
+            not alloc_cur
+            or alloc_cur.get("pooled_funds_master_trust", 0) >= 60.0
+            or "public_securities_990" in alloc_cur
+        ):
+            prof["asset_allocation"] = pdf_info["asset_allocation"]
+            prof["allocation_as_of"] = "PDF"
+            cits.append(
+                {
+                    "field": "asset_allocation_pdf",
+                    "value": str(pdf_info["asset_allocation"]),
+                    "source": f"PDF pp.{pdf_info['pages_matched'][:3]} ({title[:60]})",
+                    "url": link,
+                    "confidence": 0.88,
+                }
+            )
+        if pdf_info.get("ocio") and not prof.get("current_ocio"):
+            prof["current_ocio"] = pdf_info["ocio"]
+            prof["ocio_source"] = f"{source_label} ({title[:60]})"
+        if pdf_info.get("consultant") and not prof.get("investment_consultant"):
+            prof["investment_consultant"] = pdf_info["consultant"]
+            prof["consultant_source"] = f"{source_label} ({title[:60]})"
+        for firm in pdf_info.get("firms") or []:
+            if not any(m.get("name") == firm for m in managers):
+                role = "consultant" if firm in PRIMARY_CONSULTANTS else "manager"
+                managers.append(
+                    {
+                        "name": firm,
+                        "raw_name": firm,
+                        "role": role,
+                        "service_desc": f"Extracted from PDF: {title[:90]}",
+                        "fee_usd": None,
+                        "source": source_label,
+                    }
+                )
+
+    def _serper_enrich_profile(
         self,
         inst: Dict[str, Any],
+        prof: Dict[str, Any],
         search_name: str,
         parse_pdfs: bool = True,
-    ) -> Tuple[List[Dict[str, Any]], int]:
+        *,
+        custom_query: Optional[str] = None,
+        deep_dive: bool = False,
+    ) -> Tuple[List[Dict[str, Any]], int, bool]:
         if not self.serper_api_key:
-            return [], 0
+            return [], 0, False
 
         seg = inst.get("segment")
         if seg == "insurance":
@@ -317,16 +388,37 @@ class WebIntelAgent(BaseAgent):
 
         q_pdf = f'"{search_name}" filetype:pdf ("asset allocation" OR "investment policy" OR "investment consultant" OR "OCIO" OR "ACFR" OR "audited financial")'
 
-        queries_used = 0
-        sp_results = self._serper_search(q_sp, num=6)
-        queries_used += 1
-        pdf_results = self._serper_search(q_pdf, num=4)
-        queries_used += 1
+        sp_results = self._serper_search(q_sp, num=8 if deep_dive else 6)
+        pdf_results = self._serper_search(q_pdf, num=6 if deep_dive else 4)
+        queries_used = 2
 
-        prof = self.store.get_profile(inst["id"]) or {"institution_id": inst["id"]}
+        if deep_dive:
+            website = inst.get("website") or ""
+            domain = urlparse(website).netloc.lower().lstrip("www.") if website else ""
+            if domain:
+                site_res = self._serper_search(
+                    f'site:{domain} ("investment" OR "endowment" OR "pension" OR "OCIO" OR "consultant" OR "asset allocation" OR "IPS" OR filetype:pdf)',
+                    num=6,
+                )
+                queries_used += 1
+                for sr in site_res:
+                    if (sr.get("link") or "").lower().endswith(".pdf"):
+                        pdf_results.append(sr)
+                    else:
+                        sp_results.append(sr)
+            if custom_query and custom_query.strip():
+                cq_res = self._serper_search(f'"{search_name}" ({custom_query.strip()})', num=6)
+                queries_used += 1
+                for sr in cq_res:
+                    if (sr.get("link") or "").lower().endswith(".pdf"):
+                        pdf_results.append(sr)
+                    else:
+                        sp_results.append(sr)
+
         cits = list(prof.get("citations") or [])
         managers = list(prof.get("incumbent_managers") or [])
         events: List[Dict[str, Any]] = []
+        dirty = False
 
         stop_words = {
             "foundation", "university", "college", "hospital", "health", "system",
@@ -379,20 +471,25 @@ class WebIntelAgent(BaseAgent):
                     prof["current_ocio"] = firm
                     prof["ocio_source"] = f"Web Search ({title[:60]})"
                     cits.append({"field": "current_ocio", "value": firm, "source": title[:80], "url": link, "confidence": 0.82})
+                    dirty = True
                 elif (is_cons_ctx or firm in PRIMARY_CONSULTANTS) and not prof.get("investment_consultant"):
                     prof["investment_consultant"] = firm
                     prof["consultant_source"] = f"Web Search ({title[:60]})"
                     cits.append({"field": "investment_consultant", "value": firm, "source": title[:80], "url": link, "confidence": 0.80})
+                    dirty = True
                 if not any(m.get("name") == firm for m in managers):
                     role = "consultant" if firm in PRIMARY_CONSULTANTS else ("ocio" if is_ocio_ctx and firm not in SINGLE_SLEEVE_MANAGERS else "manager")
-                    managers.append({
-                        "name": firm,
-                        "raw_name": firm,
-                        "role": role,
-                        "service_desc": snippet[:140],
-                        "fee_usd": None,
-                        "source": "Serper Web Discovery",
-                    })
+                    managers.append(
+                        {
+                            "name": firm,
+                            "raw_name": firm,
+                            "role": role,
+                            "service_desc": snippet[:140],
+                            "fee_usd": None,
+                            "source": "Serper Web Discovery",
+                        }
+                    )
+                    dirty = True
 
             if not prof.get("asset_allocation"):
                 snip_alloc = extract_allocation_from_prose(snippet)
@@ -400,8 +497,10 @@ class WebIntelAgent(BaseAgent):
                     prof["asset_allocation"] = snip_alloc
                     prof["allocation_as_of"] = "Web"
                     cits.append({"field": "asset_allocation", "value": str(snip_alloc), "source": title[:80], "url": link, "confidence": 0.78})
+                    dirty = True
 
         pdfs_parsed = 0
+        max_pdfs = 4 if deep_dive else 2
         for item in pdf_results:
             title = (item.get("title") or "").strip()
             snippet = (item.get("snippet") or "").strip()
@@ -409,58 +508,31 @@ class WebIntelAgent(BaseAgent):
             if not link or not _relevant(f"{title} {snippet} {link}"):
                 continue
 
-            cits.append({
-                "field": "discovered_pdf",
-                "value": title[:100],
-                "source": "Serper PDF Discovery",
-                "url": link,
-                "confidence": 0.85,
-            })
+            cits.append(
+                {
+                    "field": "discovered_pdf",
+                    "value": title[:100],
+                    "source": "Serper PDF Discovery",
+                    "url": link,
+                    "confidence": 0.85,
+                }
+            )
+            dirty = True
 
-            if parse_pdfs and pdfs_parsed < 2 and (link.lower().endswith(".pdf") or ".pdf" in link.lower()):
+            if parse_pdfs and pdfs_parsed < max_pdfs and ".pdf" in link.lower():
                 if is_industry_survey_document(title, snippet, match_known_firms(f"{title} {snippet}")):
                     continue
                 pdf_info = self._extract_pdf_intel(link)
                 if pdf_info:
                     pdfs_parsed += 1
-                    if pdf_info.get("asset_allocation") and (
-                        not prof.get("asset_allocation")
-                        or prof["asset_allocation"].get("pooled_funds_master_trust", 0) >= 60.0
-                        or "public_securities_990" in prof["asset_allocation"]
-                    ):
-                        prof["asset_allocation"] = pdf_info["asset_allocation"]
-                        prof["allocation_as_of"] = "PDF"
-                        cits.append({
-                            "field": "asset_allocation_pdf",
-                            "value": str(pdf_info["asset_allocation"]),
-                            "source": f"PDF pp.{pdf_info['pages_matched'][:3]} ({title[:60]})",
-                            "url": link,
-                            "confidence": 0.88,
-                        })
-                    if pdf_info.get("ocio") and not prof.get("current_ocio"):
-                        prof["current_ocio"] = pdf_info["ocio"]
-                        prof["ocio_source"] = f"PDF ({title[:60]})"
-                    if pdf_info.get("consultant") and not prof.get("investment_consultant"):
-                        prof["investment_consultant"] = pdf_info["consultant"]
-                        prof["consultant_source"] = f"PDF ({title[:60]})"
-                    for firm in pdf_info.get("firms") or []:
-                        if not any(m.get("name") == firm for m in managers):
-                            role = "consultant" if firm in PRIMARY_CONSULTANTS else "manager"
-                            managers.append({
-                                "name": firm,
-                                "raw_name": firm,
-                                "role": role,
-                                "service_desc": f"Extracted from PDF: {title[:90]}",
-                                "fee_usd": None,
-                                "source": "Institutional PDF",
-                            })
+                    self._apply_pdf_intel_to_profile(
+                        prof, managers, cits, pdf_info, title, link, "Institutional PDF"
+                    )
 
-        prof["incumbent_managers"] = managers
-        prof["citations"] = cits
-        self.store.upsert_profile(prof)
-        return events, queries_used
-
-    # ── Google News RSS (Free Trade-Press Headlines) ─────────────────────────
+        if dirty:
+            prof["incumbent_managers"] = managers
+            prof["citations"] = cits
+        return events, queries_used, dirty
 
     def _fetch_gnews_rss(self, query: str, max_items: int = 20) -> List[Dict[str, Any]]:
         url = "https://news.google.com/rss/search"
@@ -486,18 +558,22 @@ class WebIntelAgent(BaseAgent):
             snippet = re.sub(r"<[^>]+>", " ", desc_raw)
             snippet = re.sub(r"\s+", " ", snippet).strip()[:400]
             if headline:
-                items.append({
-                    "headline": headline,
-                    "publication": pub,
-                    "url": link,
-                    "published_date": pub_date,
-                    "snippet": snippet,
-                })
+                items.append(
+                    {
+                        "headline": headline,
+                        "publication": pub,
+                        "url": link,
+                        "published_date": pub_date,
+                        "snippet": snippet,
+                    }
+                )
         return items
 
     def _scrape_institution_website(
         self,
         inst: Dict[str, Any],
+        *,
+        max_subpages: int = 3,
     ) -> Tuple[List[ContactRecord], List[str], Optional[str]]:
         website = inst.get("website")
         if not website:
@@ -517,19 +593,26 @@ class WebIntelAgent(BaseAgent):
 
         text = " ".join(parser.chunks)
         firms_found.extend(match_known_firms(text))
+        site_domain = urlparse(website).netloc.lower().lstrip("www.")
 
-        base = website.rstrip("/")
         candidate_subpages: List[str] = []
         for link_txt, href in parser.links:
             lt = link_txt.lower()
-            if any(k in lt for k in ("investment", "endowment", "treasury", "finance committee", "leadership", "annual report")):
-                if href.startswith("/"):
-                    href = base + href
-                if href.startswith("http"):
-                    if href.lower().endswith(".pdf") and any(k in lt for k in ("investment", "annual report", "endowment", "ips")):
-                        ips_url = ips_url or href
-                    elif len(candidate_subpages) < 2 and href not in candidate_subpages:
-                        candidate_subpages.append(href)
+            if any(
+                k in lt
+                for k in (
+                    "investment", "endowment", "treasury", "finance committee",
+                    "leadership", "annual report", "ips", "governance",
+                )
+            ) or href.lower().endswith(".pdf"):
+                abs_href = urljoin(website, href)
+                if abs_href.startswith("http"):
+                    if abs_href.lower().endswith(".pdf") and any(
+                        k in f"{lt} {abs_href.lower()}" for k in ("investment", "annual", "endowment", "ips", "financial")
+                    ):
+                        ips_url = ips_url or abs_href
+                    elif len(candidate_subpages) < max_subpages and abs_href not in candidate_subpages and not abs_href.lower().endswith(".pdf"):
+                        candidate_subpages.append(abs_href)
 
         for sub_url in candidate_subpages:
             try:
@@ -540,17 +623,29 @@ class WebIntelAgent(BaseAgent):
                 p2.feed(r2.text[:250_000])
                 sub_text = " ".join(p2.chunks)
                 firms_found.extend(match_known_firms(sub_text))
+                for _ltxt, lhref in p2.links:
+                    if not ips_url and lhref.lower().endswith(".pdf") and any(
+                        k in f"{_ltxt.lower()} {lhref.lower()}" for k in ("investment", "ips", "annual", "endowment")
+                    ):
+                        ips_url = urljoin(sub_url, lhref)
+
+                emails = re.findall(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b", sub_text)
+                same_domain_emails = [e for e in emails if site_domain and site_domain in e.lower()]
+
                 for m in re.finditer(
-                    r"\b([A-Z][a-z]+(?:\s+[A-Z]\.?)?\s+[A-Z][a-z\-']+)\s*[,–\-|]\s*(Chief Investment Officer|VP of Investments|Vice President of Investments|Managing Director of Investments|Treasurer|Chief Financial Officer)\b",
+                    r"\b([A-Z][a-z]+(?:\s+[A-Z]\.?)?\s+[A-Z][a-z\-']+)\s*[,–\-|]\s*(Chief Investment Officer|VP of Investments|Vice President of Investments|Managing Director of Investments|Director of Investments|Treasurer|Chief Financial Officer)\b",
                     sub_text,
                 ):
                     name, title = m.group(1).strip(), m.group(2).strip()
+                    last_name = name.split()[-1].lower()
+                    matched_email = next((e for e in same_domain_emails if last_name in e.lower()), None)
                     contacts.append(
                         ContactRecord(
                             institution_id=inst["id"],
                             full_name=name,
                             title=title,
                             role_category=classify_contact_role(title),
+                            email=matched_email,
                             source_name="Institution Website",
                             source_url=sub_url,
                         )
@@ -566,8 +661,16 @@ class WebIntelAgent(BaseAgent):
         matched_inst_count = 0
         processed = 0
 
-        for q in self.MARKET_SWEEP_QUERIES:
-            items = self._fetch_gnews_rss(q, max_items=max_per_query)
+        fetched_batches: List[List[Dict[str, Any]]] = []
+        with ThreadPoolExecutor(max_workers=min(4, len(self.MARKET_SWEEP_QUERIES))) as pool:
+            futs = [pool.submit(self._fetch_gnews_rss, q, max_per_query) for q in self.MARKET_SWEEP_QUERIES]
+            for fut in as_completed(futs):
+                try:
+                    fetched_batches.append(fut.result())
+                except Exception:
+                    continue
+
+        for items in fetched_batches:
             for it in items:
                 processed += 1
                 hl = it["headline"]
@@ -580,7 +683,7 @@ class WebIntelAgent(BaseAgent):
                 if ev_type == "news" and not entities:
                     continue
 
-                inst_match = self.store.find_institution_by_name_match(hl)
+                inst_match = self.store.find_institution_by_name_match(f"{hl} {it['snippet']}")
                 inst_id = inst_match["id"] if inst_match else None
                 inst_name = inst_match["name"] if inst_match else None
                 if inst_id:
@@ -613,62 +716,75 @@ class WebIntelAgent(BaseAgent):
             "by_event_type": by_type,
         }
 
-    def run(
+    def _enrich_single_institution(
         self,
-        mode: str = "institutions",
-        institution_ids: Optional[List[str]] = None,
-        segment: Optional[str] = None,
-        limit: int = 20,
-        scrape_websites: bool = True,
-        use_serper: bool = True,
-        parse_pdfs: bool = True,
-        max_news_per_inst: int = 8,
-    ) -> Dict[str, Any]:
-        if mode == "market_sweep":
-            return self.run_market_sweep()
+        inst: Dict[str, Any],
+        prof: Dict[str, Any],
+        *,
+        scrape_websites: bool,
+        use_serper: bool,
+        parse_pdfs: bool,
+        max_news_per_inst: int,
+        deep_dive: bool = False,
+        custom_query: Optional[str] = None,
+    ) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], int]:
+        name = inst["name"]
+        search_name = re.sub(
+            r"\b(Defined Benefit Pension Plan|Retirement System|Employees'? Retirement System)\b",
+            "",
+            name,
+            flags=re.I,
+        ).strip()
+        if len(search_name) < 5:
+            search_name = name
 
-        if institution_ids:
-            insts = [x for iid in institution_ids if (x := self.store.get_institution(iid))]
+        prof_copy = dict(prof) if prof else {"institution_id": inst["id"]}
+        events: List[Dict[str, Any]] = []
+        contacts: List[Dict[str, Any]] = []
+        queries_used = 0
+        prof_dirty = False
+
+        if use_serper and self.serper_api_key:
+            s_events, q_cnt, s_dirty = self._serper_enrich_profile(
+                inst,
+                prof_copy,
+                search_name,
+                parse_pdfs=parse_pdfs,
+                custom_query=custom_query,
+                deep_dive=deep_dive,
+            )
+            events.extend(s_events)
+            queries_used += q_cnt
+            prof_dirty = prof_dirty or s_dirty
+
+        seg = inst.get("segment")
+        if seg == "insurance":
+            terms = '("OCIO" OR "asset manager" OR "investment" OR "chief investment officer" OR "Conning" OR "NEAM" OR "Wellington" OR "BlackRock" OR "Goldman")'
         else:
-            insts, _ = self.store.list_institutions(segment=segment, sort_by="aum_desc", limit=limit)
+            terms = '("OCIO" OR "investment consultant" OR "RFP" OR "chief investment officer" OR "CIO" OR "endowment" OR "pension" OR "mandate")'
 
-        all_events: List[Dict[str, Any]] = []
-        all_contacts: List[Dict[str, Any]] = []
-        processed = 0
-        serper_queries = 0
-
-        for inst in insts:
-            processed += 1
-            name = inst["name"]
-            search_name = re.sub(r"\b(Defined Benefit Pension Plan|Retirement System|Employees'? Retirement System)\b", "", name, flags=re.I).strip()
-            if len(search_name) < 5:
-                search_name = name
-
-            if use_serper and self.serper_api_key:
-                s_events, q_cnt = self._serper_enrich_institution(inst, search_name, parse_pdfs=parse_pdfs)
-                all_events.extend(s_events)
-                serper_queries += q_cnt
-
-            seg = inst.get("segment")
-            if seg == "insurance":
-                terms = '("OCIO" OR "asset manager" OR "investment" OR "chief investment officer" OR "Conning" OR "NEAM" OR "Wellington" OR "BlackRock" OR "Goldman")'
-            else:
-                terms = '("OCIO" OR "investment consultant" OR "RFP" OR "chief investment officer" OR "CIO" OR "endowment" OR "pension" OR "mandate")'
-
-            query = f'"{search_name}" {terms}'
-            items = self._fetch_gnews_rss(query, max_items=max_news_per_inst)
-            for it in items:
-                hl = it["headline"]
-                core_tokens = [w for w in re.findall(r"[a-zA-Z]{4,}", search_name.lower()) if w not in {"foundation", "university", "college", "hospital", "health", "system", "pension", "retirement", "insurance", "company", "mutual", "trust", "fund", "plan", "state", "city", "county"}]
-                comb_low = f"{hl} {it['snippet']}".lower()
-                if core_tokens and not any(tok in comb_low for tok in core_tokens[:3]):
-                    continue
-
-                ev_type, conf, entities, size_usd = classify_headline(hl, it["snippet"])
-                if ev_type == "news" and not entities and not any(k in comb_low for k in ("ocio", "consultant", "rfp", "cio", "chief investment", "investment committee")):
-                    continue
-
-                ev = MandateEventRecord(
+        query = f'"{search_name}" {terms}'
+        if deep_dive and custom_query and custom_query.strip():
+            query = f'"{search_name}" ({custom_query.strip()} OR {terms})'
+        items = self._fetch_gnews_rss(query, max_items=max_news_per_inst)
+        stop_tokens = {
+            "foundation", "university", "college", "hospital", "health", "system",
+            "pension", "retirement", "insurance", "company", "mutual", "trust",
+            "fund", "plan", "state", "city", "county",
+        }
+        core_tokens = [w for w in re.findall(r"[a-zA-Z]{4,}", search_name.lower()) if w not in stop_tokens]
+        for it in items:
+            hl = it["headline"]
+            comb_low = f"{hl} {it['snippet']}".lower()
+            if core_tokens and not any(tok in comb_low for tok in core_tokens[:3]):
+                continue
+            ev_type, conf, entities, size_usd = classify_headline(hl, it["snippet"])
+            if ev_type == "news" and not entities and not any(
+                k in comb_low for k in ("ocio", "consultant", "rfp", "cio", "chief investment", "investment committee")
+            ):
+                continue
+            events.append(
+                MandateEventRecord(
                     institution_id=inst["id"],
                     institution_name=name,
                     event_type=ev_type,
@@ -680,39 +796,139 @@ class WebIntelAgent(BaseAgent):
                     entities_mentioned=entities,
                     mandate_size_usd=size_usd,
                     confidence=conf,
+                ).to_row()
+            )
+
+        if scrape_websites and inst.get("website"):
+            web_contacts, web_firms, ips_url = self._scrape_institution_website(
+                inst, max_subpages=6 if deep_dive else 3
+            )
+            contacts.extend([c.to_row() for c in web_contacts])
+            cits = list(prof_copy.get("citations") or [])
+            managers = list(prof_copy.get("incumbent_managers") or [])
+            if ips_url:
+                cits.append(
+                    {
+                        "field": "ips_or_annual_report",
+                        "value": ips_url,
+                        "source": "Institution Website",
+                        "url": ips_url,
+                        "confidence": 0.85,
+                    }
                 )
-                all_events.append(ev.to_row())
+                prof_dirty = True
+                if parse_pdfs:
+                    pdf_info = self._extract_pdf_intel(ips_url)
+                    if pdf_info:
+                        self._apply_pdf_intel_to_profile(
+                            prof_copy, managers, cits, pdf_info, "Website IPS / Annual Report", ips_url, "Website PDF"
+                        )
+            if web_firms:
+                cits.append(
+                    {
+                        "field": "website_firm_mentions",
+                        "value": ", ".join(web_firms),
+                        "source": "Institution Website",
+                        "url": inst["website"],
+                        "confidence": 0.72,
+                    }
+                )
+                for firm in web_firms:
+                    if not any(m.get("name") == firm for m in managers):
+                        role = "consultant" if firm in PRIMARY_CONSULTANTS else "manager"
+                        managers.append(
+                            {
+                                "name": firm,
+                                "raw_name": firm,
+                                "role": role,
+                                "service_desc": "Mentioned on institution investment/treasury page",
+                                "fee_usd": None,
+                                "source": "Institution Website",
+                            }
+                        )
+                prof_dirty = True
+            if prof_dirty:
+                prof_copy["incumbent_managers"] = managers
+                prof_copy["citations"] = cits
 
-            if scrape_websites and inst.get("website"):
-                web_contacts, web_firms, ips_url = self._scrape_institution_website(inst)
-                all_contacts.extend([c.to_row() for c in web_contacts])
-                if web_firms or ips_url:
-                    prof = self.store.get_profile(inst["id"]) or {"institution_id": inst["id"]}
-                    cits = list(prof.get("citations") or [])
-                    if ips_url:
-                        cits.append({
-                            "field": "ips_or_annual_report",
-                            "value": ips_url,
-                            "source": "Institution Website",
-                            "url": ips_url,
-                            "confidence": 0.85,
-                        })
-                    if web_firms:
-                        cits.append({
-                            "field": "website_firm_mentions",
-                            "value": ", ".join(web_firms),
-                            "source": "Institution Website",
-                            "url": inst["website"],
-                            "confidence": 0.70,
-                        })
-                    prof["citations"] = cits
-                    self.store.upsert_profile(prof)
+        return (prof_copy if prof_dirty else None), events, contacts, queries_used
 
+    def run(
+        self,
+        mode: str = "institutions",
+        institution_ids: Optional[List[str]] = None,
+        segment: Optional[str] = None,
+        limit: int = 20,
+        scrape_websites: bool = True,
+        use_serper: bool = True,
+        parse_pdfs: bool = True,
+        max_news_per_inst: int = 8,
+        max_workers: int = 5,
+        deep_dive: bool = False,
+        custom_query: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        if mode == "market_sweep":
+            return self.run_market_sweep()
+
+        if institution_ids:
+            insts = self.store.get_institutions_by_ids(institution_ids)
+        else:
+            insts, _ = self.store.list_institutions(segment=segment, sort_by="aum_desc", limit=limit)
+
+        if not insts:
+            return {"processed": 0, "upserted": 0, "contacts_upserted": 0, "serper_queries_used": 0, "errors": []}
+
+        profiles_map = self.store.get_profiles_map([i["id"] for i in insts])
+        all_events: List[Dict[str, Any]] = []
+        all_contacts: List[Dict[str, Any]] = []
+        dirty_profiles: List[Dict[str, Any]] = []
+        errors: List[Dict[str, str]] = []
+        serper_queries = 0
+
+        worker_count = max(1, min(max_workers, len(insts)))
+        with ThreadPoolExecutor(max_workers=worker_count) as pool:
+            futs = {
+                pool.submit(
+                    self._enrich_single_institution,
+                    inst,
+                    profiles_map.get(inst["id"], {}),
+                    scrape_websites=scrape_websites,
+                    use_serper=use_serper,
+                    parse_pdfs=parse_pdfs,
+                    max_news_per_inst=15 if deep_dive else max_news_per_inst,
+                    deep_dive=deep_dive,
+                    custom_query=custom_query,
+                ): inst
+                for inst in insts
+            }
+            for fut in as_completed(futs):
+                inst = futs[fut]
+                try:
+                    updated_prof, evs, cts, q_cnt = fut.result()
+                    if updated_prof is not None:
+                        dirty_profiles.append(updated_prof)
+                    all_events.extend(evs)
+                    all_contacts.extend(cts)
+                    serper_queries += q_cnt
+                except Exception as exc:
+                    errors.append(
+                        {
+                            "institution_id": inst["id"],
+                            "name": inst.get("name", ""),
+                            "error": str(exc)[:240],
+                        }
+                    )
+
+        if dirty_profiles:
+            self.store.upsert_profiles(dirty_profiles)
         ev_upserted = self.store.upsert_events(all_events)
         ct_upserted = self.store.upsert_contacts(all_contacts)
         return {
-            "processed": processed,
+            "processed": len(insts),
             "upserted": ev_upserted,
+            "profiles_updated": len(dirty_profiles),
             "contacts_upserted": ct_upserted,
             "serper_queries_used": serper_queries,
+            "error_count": len(errors),
+            "errors": errors[:20],
         }

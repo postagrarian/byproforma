@@ -2,19 +2,91 @@ from __future__ import annotations
 
 import sys
 import tempfile
-from pathlib import Path
+import threading
 import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 API_DIR = Path(__file__).resolve().parents[1]
 if str(API_DIR) not in sys.path:
     sys.path.insert(0, str(API_DIR))
 
-from services.mandy.filing_extractor import FilingExtractorAgent, _classify_provider, _is_investment_vendor
-from services.mandy.insights import analyze_provider_history, compute_peer_benchmarks, generate_institution_insights
-from services.mandy.models import InstitutionRecord, IntelProfileRecord, MandateEventRecord, match_known_firms
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from routers import mandy as mandy_router
+from services.mandy.base import PoliteHttpClient
+from services.mandy.bundling import build_entity_bundles
+from services.mandy.fidelity import compute_fidelity_score
+from services.mandy.filing_extractor import (
+    FilingExtractorAgent,
+    _classify_provider,
+    _is_investment_vendor,
+    extract_allocation_from_prose,
+)
+from services.mandy.insights import (
+    analyze_provider_history,
+    compute_peer_benchmarks,
+    generate_institution_insights,
+)
+from services.mandy.models import (
+    InstitutionRecord,
+    IntelProfileRecord,
+    MandateEventRecord,
+    match_known_firms,
+)
+from services.mandy.orchestrator import MandyOrchestrator
 from services.mandy.store import MandyStore
 from services.mandy.synthesis import SynthesisScoringAgent
-from services.mandy.web_intel import classify_headline, extract_mandate_size_usd, is_industry_survey_document
+from services.mandy.web_intel import (
+    WebIntelAgent,
+    classify_headline,
+    extract_mandate_size_usd,
+    is_industry_survey_document,
+)
+
+SAMPLE_990_XML = b"""<?xml version="1.0" encoding="utf-8"?>
+<Return xmlns="http://www.irs.gov/efile">
+  <ReturnData>
+    <IRS990>
+      <WebsiteAddressTxt>example-endowment.org</WebsiteAddressTxt>
+      <Form990PartVIISectionAGrp>
+        <PersonNm>JANE DOE</PersonNm>
+        <TitleTxt>CHIEF INVESTMENT OFFICER</TitleTxt>
+        <ReportableCompFromOrgAmt>620000</ReportableCompFromOrgAmt>
+      </Form990PartVIISectionAGrp>
+      <ContractorCompensationGrp>
+        <BusinessNameLine1Txt>CAMBRIDGE ASSOCIATES LLC</BusinessNameLine1Txt>
+        <ServicesDesc>OCIO / INVESTMENT MANAGEMENT</ServicesDesc>
+        <CompensationAmt>1850000</CompensationAmt>
+      </ContractorCompensationGrp>
+      <ContractorCompensationGrp>
+        <BusinessNameLine1Txt>NORTHERN TRUST COMPANY</BusinessNameLine1Txt>
+        <ServicesDesc>CUSTODY SERVICES</ServicesDesc>
+        <CompensationAmt>210000</CompensationAmt>
+      </ContractorCompensationGrp>
+      <FeesForServicesInvstMgmntGrp>
+        <TotalAmt>2400000</TotalAmt>
+      </FeesForServicesInvstMgmntGrp>
+      <InvestmentsPubTradedSecGrp><EOYAmt>550000000</EOYAmt></InvestmentsPubTradedSecGrp>
+      <InvestmentsOtherSecuritiesGrp><EOYAmt>400000000</EOYAmt></InvestmentsOtherSecuritiesGrp>
+      <CashNonInterestBearingGrp><EOYAmt>50000000</EOYAmt></CashNonInterestBearingGrp>
+    </IRS990>
+    <IRS990ScheduleD>
+      <CYEndwmtFundGrp>
+        <BeginningYearBalanceAmt>920000000</BeginningYearBalanceAmt>
+        <InvestmentEarningsOrLossesAmt>92000000</InvestmentEarningsOrLossesAmt>
+        <GrantsOrScholarshipsAmt>42000000</GrantsOrScholarshipsAmt>
+        <AdministrativeExpensesAmt>2400000</AdministrativeExpensesAmt>
+        <EndYearBalanceAmt>967600000</EndYearBalanceAmt>
+      </CYEndwmtFundGrp>
+    </IRS990ScheduleD>
+  </ReturnData>
+  <ReturnHeader>
+    <TaxYr>2024</TaxYr>
+  </ReturnHeader>
+</Return>
+"""
 
 
 class TestMandyPipeline(unittest.TestCase):
@@ -52,7 +124,7 @@ class TestMandyPipeline(unittest.TestCase):
         self.assertEqual(extract_mandate_size_usd("$1.25 billion mandate"), 1_250_000_000.0)
         self.assertEqual(extract_mandate_size_usd("$450M OCIO search"), 450_000_000.0)
 
-    def test_sqlite_store_and_synthesis_scoring(self):
+    def test_sqlite_store_cache_and_synthesis_scoring(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = MandyStore(sqlite_path=Path(tmp) / "mandy_test.db", force_sqlite=True)
             inst = InstitutionRecord(
@@ -94,8 +166,17 @@ class TestMandyPipeline(unittest.TestCase):
             self.assertIsNotNone(updated)
             self.assertGreaterEqual(updated["opportunity_score"], 55.0)
             self.assertTrue(prof["active_rfp"])
+            self.assertNotIn("_has_recent_cio_change", prof)
             self.assertIn("Sample University Endowment", prof["dossier_summary"])
             self.assertIn("NEPC", prof["dossier_summary"])
+
+            # Verify summary cache & name matcher
+            summary = store.get_summary()
+            self.assertEqual(summary["total_institutions"], 1)
+            self.assertEqual(summary["enriched_count"], 1)
+            matched = store.find_institution_by_name_match("Sample University Endowment opens search")
+            self.assertIsNotNone(matched)
+            self.assertEqual(matched["id"], "ein:123456789")
 
     def test_known_firm_matching(self):
         firms = match_known_firms("Hired Cambridge Associates and replaced NEPC")
@@ -132,7 +213,6 @@ class TestMandyPipeline(unittest.TestCase):
             }
             prof = IntelProfileRecord(institution_id=inst["id"])
             fe._extract_private_db(inst, prof, sch_c_map=sch_c_map, parse_10k_footnotes=False)
-            # Multi-manager plan with Callan consultant -> JPMorgan & GSAM stay sleeve managers, NOT total-plan OCIO
             self.assertIsNone(prof.current_ocio)
             self.assertEqual(prof.investment_consultant, "Callan")
             jpm = next(m for m in prof.incumbent_managers if m["name"] == "J.P. Morgan Asset Management")
@@ -169,6 +249,209 @@ class TestMandyPipeline(unittest.TestCase):
         self.assertIn("fees", cats)
         self.assertIn("provider_churn", cats)
         self.assertIn("funding_inflection", cats)
+
+    def test_990_xml_parser_and_prose_allocation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MandyStore(sqlite_path=Path(tmp) / "mandy_xml.db", force_sqlite=True)
+            fe = FilingExtractorAgent(store)
+            inst = {
+                "id": "ein:987654321",
+                "name": "Example Endowment",
+                "segment": "endowment_foundation",
+                "aum_usd": 1_000_000_000.0,
+                "aum_as_of_year": 2024,
+            }
+            prof = IntelProfileRecord(institution_id=inst["id"])
+            contacts = []
+            fe._parse_990_xml(inst, SAMPLE_990_XML, "https://example.org/990.xml", prof, contacts, is_latest=True)
+            self.assertEqual(inst["website"], "https://example-endowment.org")
+            self.assertEqual(prof.current_ocio, "Cambridge Associates")
+            self.assertEqual(prof.custodian, "Northern Trust")
+            self.assertEqual(prof.total_fees_usd, 2_400_000.0)
+            self.assertEqual(len(contacts), 1)
+            self.assertEqual(contacts[0].role_category, "cio")
+            self.assertEqual(len(prof.historical_filings), 1)
+            self.assertEqual(prof.historical_filings[0]["return_pct"], 10.0)
+
+        alloc = extract_allocation_from_prose(
+            "Target allocation: Public Equity: 42% Fixed Income: 23% Private Equity: 20% Real Estate: 10% Cash: 5%"
+        )
+        self.assertEqual(alloc["public_equity"], 42.0)
+        self.assertEqual(alloc["private_equity"], 20.0)
+
+    def test_thread_safe_http_client_sessions(self):
+        client = PoliteHttpClient(min_interval_s=0.0)
+        sessions = set()
+        lock = threading.Lock()
+
+        def _grab():
+            with lock:
+                sessions.add(id(client.session))
+
+        threads = [threading.Thread(target=_grab) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(len(sessions), 4)
+
+    def test_orchestrator_enrichment_and_router_endpoints(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MandyStore(sqlite_path=Path(tmp) / "mandy_api.db", force_sqlite=True)
+            inst = InstitutionRecord(
+                id="ppd:testplan",
+                name="Metro Public Pension System",
+                segment="public_db",
+                sub_segment="municipal_county_db",
+                ppd_id="MetroPlan",
+                state="OH",
+                aum_usd=900_000_000.0,
+                aum_as_of_year=2024,
+                raw_meta={
+                    "InvestmentConsultantName": "Callan LLC",
+                    "ActFundedRatio_GASB": 0.92,
+                    "InvestmentReturnAssumption_GASB": 0.07,
+                    "InvestmentReturn_1yr": 0.082,
+                    "EQTotal_Actl": 0.50,
+                    "FITotal_Actl": 0.35,
+                    "PETotal_Actl": 0.15,
+                    "ppd_history": [
+                        {"year": 2022, "aum_usd": 820e6, "return_pct": -3.1, "funded_ratio_pct": 88.0, "consultant_raw": "Callan LLC"},
+                        {"year": 2023, "aum_usd": 860e6, "return_pct": 6.4, "funded_ratio_pct": 90.0, "consultant_raw": "Callan LLC"},
+                        {"year": 2024, "aum_usd": 900e6, "return_pct": 8.2, "funded_ratio_pct": 92.0, "consultant_raw": "Callan LLC"},
+                    ],
+                },
+            )
+            store.upsert_institutions([inst.to_row()])
+
+            orch = MandyOrchestrator(store=store)
+            res = orch.run_enrichment(
+                institution_ids=["ppd:testplan"],
+                run_web_intel=False,
+                download_990_xml=False,
+                load_dol_sch_c=False,
+            )
+            self.assertEqual(res["target_count"], 1)
+            self.assertEqual(res["filing_extractor"]["upserted"], 1)
+            self.assertEqual(res["synthesis"]["upserted"], 1)
+
+            app = FastAPI()
+            app.include_router(mandy_router.router, prefix="/mandy")
+            with patch.object(mandy_router, "_store", return_value=store):
+                client = TestClient(app)
+                r_sum = client.get("/mandy/summary")
+                self.assertEqual(r_sum.status_code, 200)
+                self.assertEqual(r_sum.json()["enriched_count"], 1)
+
+                r_list = client.get("/mandy/institutions?sort_by=score_desc")
+                self.assertEqual(r_list.status_code, 200)
+                self.assertEqual(r_list.json()["total"], 1)
+
+                r_csv = client.get("/mandy/export")
+                self.assertEqual(r_csv.status_code, 200)
+                self.assertIn("Metro Public Pension System", r_csv.text)
+
+                r_dos = client.get("/mandy/institutions/ppd:testplan")
+                self.assertEqual(r_dos.status_code, 200)
+                self.assertEqual(r_dos.json()["profile"]["investment_consultant"], "Callan")
+                self.assertIn("fidelity", r_dos.json())
+                self.assertGreaterEqual(r_dos.json()["fidelity"]["score"], 50.0)
+
+    def test_entity_bundling_and_fidelity_and_deep_dive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MandyStore(sqlite_path=Path(tmp) / "mandy_bundle.db", force_sqlite=True)
+            ef = InstitutionRecord(
+                id="ein:555666777",
+                name="Acme Health System",
+                segment="endowment_foundation",
+                sub_segment="hospital_health_system",
+                ein="555666777",
+                state="OH",
+                aum_usd=1_800_000_000.0,
+                aum_as_of_year=2025,
+                source_name="IRS EO BMF",
+            )
+            db = InstitutionRecord(
+                id="dol:555666777:001",
+                name="Acme Health System Retirement Plan",
+                segment="private_db",
+                sub_segment="corporate_db",
+                ein="555666777",
+                dol_plan_num="001",
+                state="OH",
+                aum_usd=950_000_000.0,
+                aum_as_of_year=2025,
+                source_name="DOL EFAST2 Form 5500",
+                raw_meta={"sponsor_name": "Acme Health System"},
+            )
+            unrel = InstitutionRecord(
+                id="ein:999888777",
+                name="Independent Arts Foundation",
+                segment="endowment_foundation",
+                sub_segment="private_foundation",
+                ein="999888777",
+                state="CA",
+                aum_usd=400_000_000.0,
+                aum_as_of_year=2020,
+                source_name="IRS EO BMF",
+            )
+            store.upsert_institutions([ef.to_row(), db.to_row(), unrel.to_row()])
+
+            bundles = build_entity_bundles([ef.to_row(), db.to_row(), unrel.to_row()])
+            self.assertEqual(bundles["ein:555666777"]["bundle_count"], 2)
+            self.assertAlmostEqual(bundles["ein:555666777"]["bundle_aum_usd"], 2_750_000_000.0)
+            self.assertEqual(bundles["ein:999888777"]["bundle_count"], 1)
+
+            bundled_rows, total_bundled = store.list_institutions(bundle_related=True, sort_by="aum_desc")
+            self.assertEqual(total_bundled, 2)
+            self.assertEqual(bundled_rows[0]["id"], "ein:555666777")
+            self.assertEqual(len(bundled_rows[0]["bundle_children"]), 1)
+
+            low_fid = compute_fidelity_score(unrel.to_row())
+            self.assertEqual(low_fid["grade"], "Low")
+
+            # Deep dive with website override + mocked network calls
+            orch = MandyOrchestrator(store=store)
+            with patch.object(
+                orch,
+                "store",
+                store,
+            ), patch(
+                "services.mandy.filing_extractor.FilingExtractorAgent.run",
+                return_value={"processed": 2, "upserted": 2, "contacts_upserted": 0},
+            ) as mock_fe, patch(
+                "services.mandy.web_intel.WebIntelAgent.run",
+                return_value={"processed": 2, "upserted": 0, "contacts_upserted": 0},
+            ) as mock_wi:
+                res = orch.run_deep_dive(
+                    "ein:555666777",
+                    website_url="acmehealth.org",
+                    custom_query='"investment committee"',
+                    include_related=True,
+                )
+                self.assertEqual(len(res["target_ids"]), 2)
+                self.assertIn("dol:555666777:001", res["bundled_siblings_included"])
+                mock_fe.assert_called_once()
+                mock_wi.assert_called_once()
+                self.assertTrue(mock_wi.call_args.kwargs.get("deep_dive"))
+                self.assertEqual(mock_wi.call_args.kwargs.get("custom_query"), '"investment committee"')
+                updated_ef = store.get_institution("ein:555666777")
+                self.assertEqual(updated_ef["website"], "https://acmehealth.org")
+
+            # Router test for POST /institutions/{id}/deep-dive
+            app = FastAPI()
+            app.include_router(mandy_router.router, prefix="/mandy")
+            with patch.object(mandy_router, "_store", return_value=store), patch.object(
+                mandy_router, "_dispatch_job", return_value=True
+            ):
+                client = TestClient(app)
+                r_dd = client.post(
+                    "/mandy/institutions/dol:555666777:001/deep-dive",
+                    json={"website_url": "https://acmehealth.org", "include_related": True},
+                )
+                self.assertEqual(r_dd.status_code, 200)
+                self.assertEqual(r_dd.json()["status"], "started")
+                self.assertEqual(r_dd.json()["institution_id"], "dol:555666777:001")
 
 
 if __name__ == "__main__":

@@ -40,7 +40,7 @@ class SynthesisScoringAgent(BaseAgent):
         inst: Dict[str, Any],
         profile: Dict[str, Any],
         events: List[Dict[str, Any]],
-    ) -> Dict[str, Any]:
+    ) -> Tuple[Dict[str, Any], bool]:
         now_yr = datetime.now(timezone.utc).year
         filing_yr = inst.get("aum_as_of_year") or 0
         citations = list(profile.get("citations") or [])
@@ -48,8 +48,10 @@ class SynthesisScoringAgent(BaseAgent):
 
         active_rfp = False
         has_recent_cio_change = False
+        terminated_firms = set()
+        hired_ocio_yr = 0
+        hired_cons_yr = 0
 
-        # Events come newest first
         for ev in events:
             et = ev.get("event_type")
             eyr = _event_year(ev)
@@ -61,52 +63,70 @@ class SynthesisScoringAgent(BaseAgent):
                 active_rfp = True
             if et == "cio_change" and (eyr == 0 or now_yr - eyr <= 2):
                 has_recent_cio_change = True
+            if et == "termination":
+                if eyr == 0 or now_yr - eyr <= 1:
+                    active_rfp = True
+                for firm in ents:
+                    terminated_firms.add((firm, eyr))
 
-            # Promote newer OCIO / consultant hires over older filings
             if et == "ocio_hire" and ents:
-                if not profile.get("current_ocio") or eyr >= filing_yr:
+                if not profile.get("current_ocio") or eyr >= max(filing_yr, hired_ocio_yr):
+                    hired_ocio_yr = max(hired_ocio_yr, eyr)
                     profile["current_ocio"] = ents[0]
                     profile["ocio_source"] = f"{pub} ({ev.get('published_date') or 'recent'})"
                     if eyr:
                         profile["ocio_tenure_years"] = max(0.0, float(now_yr - eyr))
-                    citations.append({
-                        "field": "current_ocio",
-                        "value": ents[0],
-                        "source": pub,
-                        "url": url,
-                        "as_of": ev.get("published_date"),
-                        "confidence": ev.get("confidence", 0.85),
-                    })
+                    citations.append(
+                        {
+                            "field": "current_ocio",
+                            "value": ents[0],
+                            "source": pub,
+                            "url": url,
+                            "as_of": ev.get("published_date"),
+                            "confidence": ev.get("confidence", 0.85),
+                        }
+                    )
             elif et == "consultant_hire" and ents:
-                if not profile.get("investment_consultant") or eyr >= filing_yr:
+                if not profile.get("investment_consultant") or eyr >= max(filing_yr, hired_cons_yr):
+                    hired_cons_yr = max(hired_cons_yr, eyr)
                     profile["investment_consultant"] = ents[0]
                     profile["consultant_source"] = f"{pub} ({ev.get('published_date') or 'recent'})"
                     if eyr:
                         profile["consultant_tenure_years"] = max(0.0, float(now_yr - eyr))
-                    citations.append({
-                        "field": "investment_consultant",
-                        "value": ents[0],
-                        "source": pub,
-                        "url": url,
-                        "as_of": ev.get("published_date"),
-                        "confidence": ev.get("confidence", 0.82),
-                    })
+                    citations.append(
+                        {
+                            "field": "investment_consultant",
+                            "value": ents[0],
+                            "source": pub,
+                            "url": url,
+                            "as_of": ev.get("published_date"),
+                            "confidence": ev.get("confidence", 0.82),
+                        }
+                    )
             elif et == "manager_hire" and ents:
                 for firm in ents:
                     if not any(m.get("name") == firm for m in managers):
-                        managers.append({
-                            "name": firm,
-                            "role": "manager",
-                            "service_desc": ev.get("headline", "")[:120],
-                            "fee_usd": None,
-                            "source": f"{pub} ({ev.get('published_date') or ''})",
-                        })
+                        managers.append(
+                            {
+                                "name": firm,
+                                "role": "manager",
+                                "service_desc": ev.get("headline", "")[:120],
+                                "fee_usd": None,
+                                "source": f"{pub} ({ev.get('published_date') or ''})",
+                            }
+                        )
+
+        # If an incumbent OCIO/consultant was explicitly terminated after the last filing and no replacement is recorded yet
+        for firm, tyr in terminated_firms:
+            if profile.get("current_ocio") == firm and tyr >= max(filing_yr, hired_ocio_yr):
+                profile["ocio_source"] = f"{profile.get('ocio_source') or 'Filing'} (termination reported {tyr or 'recently'})"
+            if profile.get("investment_consultant") == firm and tyr >= max(filing_yr, hired_cons_yr):
+                profile["consultant_source"] = f"{profile.get('consultant_source') or 'Filing'} (termination reported {tyr or 'recently'})"
 
         profile["active_rfp"] = active_rfp
         profile["incumbent_managers"] = managers
         profile["citations"] = citations
-        profile["_has_recent_cio_change"] = has_recent_cio_change
-        return profile
+        return profile, has_recent_cio_change
 
     def _compute_opportunity_score(
         self,
@@ -114,31 +134,29 @@ class SynthesisScoringAgent(BaseAgent):
         profile: Dict[str, Any],
         contacts: List[Dict[str, Any]],
         events: List[Dict[str, Any]],
+        *,
+        has_recent_cio_change: bool = False,
     ) -> Tuple[float, List[Dict[str, Any]]]:
         score = 0.0
         breakdown: List[Dict[str, Any]] = []
 
-        def add(pts: float, factor: str, detail: str):
+        def add(pts: float, factor: str, detail: str) -> None:
             nonlocal score
             score += pts
             breakdown.append({"points": pts, "factor": factor, "detail": detail})
 
-        # 1. Active RFP or mandate review (highest immediacy signal)
         if profile.get("active_rfp"):
-            add(25.0, "Active RFP / Mandate Review", "Recent RFP or mandate review detected in public/trade-press feeds")
+            add(25.0, "Active RFP / Mandate Review", "Recent RFP, termination, or mandate review detected in public/trade-press feeds")
 
-        # 2. Recent CIO / investment leadership transition
-        if profile.get("_has_recent_cio_change"):
+        if has_recent_cio_change:
             add(20.0, "CIO / Leadership Transition", "Recent CIO or investment leadership change (high mandate re-evaluation window)")
 
-        # 3. Sweet-spot AUM for multi-asset OCIO mandates
         aum = float(inst.get("aum_usd") or 0.0)
         if 500_000_000 <= aum <= 2_500_000_000:
             add(15.0, "Core OCIO AUM Sweet Spot", f"{_fmt_usd(aum)} sits squarely in the $500M–$2.5B OCIO core band")
         elif 250_000_000 <= aum <= 5_000_000_000:
             add(10.0, "Target AUM Range", f"{_fmt_usd(aum)} within the $250M–$5B target band")
 
-        # 4. Competitive white space / consultant-only / stale tenure
         ocio = profile.get("current_ocio")
         cons = profile.get("investment_consultant")
         ocio_tenure = profile.get("ocio_tenure_years")
@@ -151,7 +169,6 @@ class SynthesisScoringAgent(BaseAgent):
         elif ocio and ocio in PRIMARY_CONSULTANTS:
             add(8.0, "Consultant-Led OCIO", f"Incumbent ({ocio}) is a consultant-model OCIO — competitive displacement opportunity")
 
-        # 5. Segment-specific structural triggers
         seg = inst.get("segment")
         funded = profile.get("funded_ratio_pct")
         if seg in ("private_db", "public_db") and funded is not None:
@@ -164,9 +181,11 @@ class SynthesisScoringAgent(BaseAgent):
         elif seg == "insurance" and inst.get("sub_segment") in ("mutual_insurer", "health_plan_insurer", "pc_insurer"):
             add(8.0, "Insurance General Account Outsourcing", f"{inst.get('sub_segment')} segment has high external multi-asset/fixed-income OCIO adoption")
 
-        # 6. Portfolio complexity & fee optimization headroom
         alloc = profile.get("asset_allocation") or {}
-        alts_pct = sum(float(alloc.get(k) or 0.0) for k in ("private_equity", "real_assets", "hedge_funds", "private_credit", "private_equity_alts", "other_alternatives_990"))
+        alts_pct = sum(
+            float(alloc.get(k) or 0.0)
+            for k in ("private_equity", "real_assets", "hedge_funds", "private_credit", "private_equity_alts", "other_alternatives_990")
+        )
         mgr_cnt = len(profile.get("incumbent_managers") or [])
         if alts_pct >= 20.0 or mgr_cnt >= 4:
             add(8.0, "Multi-Manager / Alts Complexity", f"{mgr_cnt} disclosed providers / {alts_pct:.0f}% alternatives exposure")
@@ -175,16 +194,13 @@ class SynthesisScoringAgent(BaseAgent):
         if fee_bps is not None and fee_bps >= 40.0:
             add(5.0, "Fee Compression Angle", f"Disclosed investment fee load ~{fee_bps:.1f} bps")
 
-        # 7. Actionable contact coverage
         if contacts:
             cio_ct = [c for c in contacts if c.get("role_category") == "cio"]
             add(5.0 if cio_ct else 3.0, "Decision-Maker Contacts Mapped", f"{len(contacts)} officer/investment contacts identified from filings")
 
-        # 8. Termination/replacement turbulence
         if any(e.get("event_type") == "termination" for e in events):
             add(8.0, "Recent Mandate Turnover", "Recent manager/consultant termination reported")
 
-        # 9. Multi-year Insights signals (performance lag, high fees, active provider switching)
         ins_list = profile.get("insights") or []
         ins_cats = {i.get("category") for i in ins_list if i.get("severity") in ("high", "medium")}
         if "performance" in ins_cats:
@@ -208,7 +224,9 @@ class SynthesisScoringAgent(BaseAgent):
         seg_label = (inst.get("sub_segment") or inst.get("segment") or "").replace("_", " ").title()
         loc = ", ".join(x for x in (inst.get("city"), inst.get("state")) if x)
         fy = f" (FY{inst['aum_as_of_year']})" if inst.get("aum_as_of_year") else ""
-        parts.append(f"{inst['name']} is a US {seg_label} ({loc or 'US'}) with {_fmt_usd(inst.get('aum_usd'))} in assets{fy}. Opportunity Score: {score:.0f}/100.")
+        parts.append(
+            f"{inst['name']} is a US {seg_label} ({loc or 'US'}) with {_fmt_usd(inst.get('aum_usd'))} in assets{fy}. Opportunity Score: {score:.0f}/100."
+        )
 
         incumbents: List[str] = []
         if profile.get("current_ocio"):
@@ -228,7 +246,7 @@ class SynthesisScoringAgent(BaseAgent):
             for m in mgrs[:5]:
                 fee_s = f" (${m['fee_usd']:,.0f})" if m.get("fee_usd") else ""
                 top_m.append(f"{m['name']}{fee_s}")
-            parts.append("Disclosed Providers/Managers: " + ", ".join(top_m) + (f" (+{len(mgrs)-5} more)." if len(mgrs) > 5 else "."))
+            parts.append("Disclosed Providers/Managers: " + ", ".join(top_m) + (f" (+{len(mgrs) - 5} more)." if len(mgrs) > 5 else "."))
 
         metrics: List[str] = []
         if profile.get("funded_ratio_pct") is not None:
@@ -247,7 +265,10 @@ class SynthesisScoringAgent(BaseAgent):
 
         alloc = profile.get("asset_allocation") or {}
         if alloc:
-            a_str = ", ".join(f"{k.replace('_', ' ').title()}: {v:.1f}%" for k, v in sorted(alloc.items(), key=lambda x: -float(x[1])))
+            a_str = ", ".join(
+                f"{k.replace('_', ' ').title()}: {v:.1f}%"
+                for k, v in sorted(alloc.items(), key=lambda x: -float(x[1]))
+            )
             parts.append(f"Asset Allocation ({profile.get('allocation_as_of') or 'latest'}): {a_str}.")
 
         if contacts:
@@ -256,7 +277,9 @@ class SynthesisScoringAgent(BaseAgent):
 
         if events:
             top_ev = events[0]
-            parts.append(f"Latest Signal ({top_ev.get('published_date') or 'recent'}, {top_ev.get('source_publication')}): [{top_ev['event_type'].upper()}] {top_ev['headline']}")
+            parts.append(
+                f"Latest Signal ({top_ev.get('published_date') or 'recent'}, {top_ev.get('source_publication')}): [{top_ev['event_type'].upper()}] {top_ev['headline']}"
+            )
 
         return " ".join(parts)
 
@@ -267,28 +290,31 @@ class SynthesisScoringAgent(BaseAgent):
         limit: int = 50,
     ) -> Dict[str, Any]:
         if institution_ids:
-            insts = [x for iid in institution_ids if (x := self.store.get_institution(iid))]
+            insts = self.store.get_institutions_by_ids(institution_ids)
         else:
             insts, _ = self.store.list_institutions(segment=segment, sort_by="aum_desc", limit=limit)
 
-        # Compute cross-sectional peer benchmarks across ALL enriched profiles in store
+        if not insts:
+            return {"processed": 0, "upserted": 0, "insights_generated": 0}
+
         all_pairs = self.store.get_all_enriched_pairs()
         peer_benchmarks = compute_peer_benchmarks(all_pairs)
+        profiles_map = self.store.get_profiles_map([i["id"] for i in insts])
 
         now_iso = datetime.now(timezone.utc).isoformat()
         processed = 0
         insights_total = 0
         updated_insts: List[Dict[str, Any]] = []
+        updated_profiles: List[Dict[str, Any]] = []
 
         for inst in insts:
             processed += 1
-            profile = self.store.get_profile(inst["id"]) or {"institution_id": inst["id"]}
+            profile = dict(profiles_map.get(inst["id"]) or {"institution_id": inst["id"]})
             events = self.store.get_events(institution_id=inst["id"], limit=20)
             contacts = self.store.get_contacts(inst["id"])
 
-            profile = self._reconcile_events_into_profile(inst, profile, events)
+            profile, has_recent_cio_change = self._reconcile_events_into_profile(inst, profile, events)
 
-            # Generate quantified multi-year competitive insights & peer comparison
             seg_bench = peer_benchmarks.get(inst.get("segment") or "unknown", {})
             insights_list, hist_metrics = generate_institution_insights(inst, profile, seg_bench, events)
             profile["insights"] = insights_list
@@ -301,12 +327,11 @@ class SynthesisScoringAgent(BaseAgent):
                 profile["return_5yr_pct"] = hist_metrics["return_5yr_ann_pct"]
             insights_total += len(insights_list)
 
-            score, breakdown = self._compute_opportunity_score(inst, profile, contacts, events)
-            dossier = self._build_dossier(inst, profile, contacts, events, score)
-
-            profile.pop("_has_recent_cio_change", None)
-            profile["dossier_summary"] = dossier
-            self.store.upsert_profile(profile)
+            score, breakdown = self._compute_opportunity_score(
+                inst, profile, contacts, events, has_recent_cio_change=has_recent_cio_change
+            )
+            profile["dossier_summary"] = self._build_dossier(inst, profile, contacts, events, score)
+            updated_profiles.append(profile)
 
             inst["opportunity_score"] = score
             inst["score_breakdown"] = breakdown
@@ -314,6 +339,7 @@ class SynthesisScoringAgent(BaseAgent):
             inst["last_enriched_at"] = now_iso
             updated_insts.append(inst)
 
+        self.store.upsert_profiles(updated_profiles)
         upserted = self.store.upsert_institutions(updated_insts)
         return {
             "processed": processed,
