@@ -293,7 +293,7 @@ class SupabaseBackend:
                 if ql in blob:
                     q_profile_ids.append(p["institution_id"])
 
-        def _exec(sb):
+        def _exec(sb, off: int):
             query = sb.table("mandy_institutions").select("*", count="exact")
             if segment:
                 query = query.eq("segment", segment)
@@ -324,14 +324,29 @@ class SupabaseBackend:
                 query = query.order("aum_usd", desc=False)
             else:
                 query = query.order("aum_usd", desc=True)
-            return query.range(offset, offset + limit - 1).execute()
+            return query
 
-        res = self._call(_exec)
-        items = res.data or []
+        # PostgREST hard-caps a single response at 1000 rows; paginate past it.
+        page = 1000
+        items: List[Dict[str, Any]] = []
+        total: Optional[int] = None
+        off = offset
+        remaining = limit
+        while remaining > 0:
+            step = min(page, remaining)
+            res = self._call(lambda sb, o=off, s=step: _exec(sb, o).range(o, o + s - 1).execute())
+            batch = res.data or []
+            items.extend(batch)
+            if total is None:
+                total = res.count
+            if len(batch) < step:
+                break
+            off += step
+            remaining -= step
         ids = [x["id"] for x in items]
         profs = self.get_profiles_map(ids) if ids else {}
         merged = [{**inst, "profile": profs.get(inst["id"]) or None} for inst in items]
-        return merged, (res.count or len(merged))
+        return merged, (total if total is not None else len(merged))
 
     def list_runs(self, limit: int = 30) -> List[Dict[str, Any]]:
         res = self._call(
