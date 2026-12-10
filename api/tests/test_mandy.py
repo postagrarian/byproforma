@@ -576,7 +576,13 @@ class TestMandyPipeline(unittest.TestCase):
                         {
                             "field": "discovered_pdf",
                             "value": "2023 Audited Financial Statements",
-                            "url": "https://alpha.org/wp-content/uploads/2023/11/2023-audit.pdf",
+                            "url": "https://alpha.org/wp-content/uploads/2023/11/2023-endowment-investment-report.pdf",
+                            "source": "Serper PDF Discovery",
+                        },
+                        {
+                            "field": "discovered_pdf",
+                            "value": "Proxy Statement 2026",
+                            "url": "https://alpha.org/wp-content/uploads/2026/01/proxy-statement.pdf",
                             "source": "Serper PDF Discovery",
                         },
                         {

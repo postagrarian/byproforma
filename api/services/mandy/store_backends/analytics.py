@@ -514,6 +514,68 @@ def _extract_report_recency(as_of: Optional[str], title: str, url: str) -> Tuple
     return None, None, ""
 
 
+_PORTFOLIO_EXCLUDE_KW = (
+    "proxy statement",
+    "schedule 14a",
+    "information statement",
+    "earnings review",
+    "business update",
+    "ferc ",
+    "ferc_",
+    "pcaobus",
+    "uscourts",
+    "case 0:",
+    "notary",
+    "summary plan description",
+    "_spd",
+    "spd.pdf",
+    "401k",
+    "401(k)",
+    "savings plan",
+    "savings investment plan",
+    "return of organization exempt",
+    "990_pdf_archive",
+    "lordabbett",
+    "actionsxchangerepository",
+    "state of pensions",
+    "equable",
+    "nrc.gov",
+    "10-k",
+    "10-q",
+    "form 8-k",
+    "quarterly report",
+    "obligated group",
+)
+
+_PORTFOLIO_INCLUDE_RE = re.compile(
+    r"(?<![a-z])("
+    r"investment[\s_-]+(policy|report|portfolio|performance|review|committee|board|summary|strategy|update|program|annual)"
+    r"|asset[\s_-]+allocation"
+    r"|ips(?![a-z])"
+    r"|portfolio[\s_-]+(report|review|performance|summary|update)"
+    r"|endowment[\s_-]+(report|investment|performance|review|update)"
+    r"|foundation[\s_-]+(performance|investment|endowment)"
+    r"|quarterly[\s_-]+investment"
+    r"|annual[\s_-]+investment"
+    r"|outsourced[\s_-]+cio"
+    r"|ocio(?![a-z])"
+    r")(?![a-z])",
+    re.IGNORECASE,
+)
+
+
+def _is_investment_portfolio_pdf(title: str, url: str, parsed_intel: bool) -> bool:
+    """Keep only PDFs explicitly about an institution's investment portfolio."""
+    blob = f"{title} {url}".lower()
+    if any(k in blob for k in _PORTFOLIO_EXCLUDE_KW):
+        return False
+    if _PORTFOLIO_INCLUDE_RE.search(blob):
+        return True
+    if parsed_intel:
+        return True
+    return False
+
+
 def _is_pdf_citation(cit: Dict[str, Any]) -> bool:
     url = (cit.get("url") or "").strip().lower()
     if not url.startswith("http"):
@@ -587,7 +649,11 @@ def aggregate_report_pdfs(
                 "_sort_key": sort_key,
             }
 
-    items = list(merged.values())
+    items = [
+        x
+        for x in merged.values()
+        if _is_investment_portfolio_pdf(x["title"], x["url"], x["parsed_intel"])
+    ]
     if parsed_only:
         items = [x for x in items if x["parsed_intel"]]
     if ql:
