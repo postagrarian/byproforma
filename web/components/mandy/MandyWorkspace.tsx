@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
+  API_BASE,
   MandyAgentRun,
   MandyCompetitor,
   MandyEvent,
@@ -393,9 +394,17 @@ export default function MandyWorkspace() {
           </div>
 
           {apiError && (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 mb-4 text-xs font-medium text-rose-800">
-              API Error: {apiError} — confirm the FastAPI server is running on{' '}
-              <code className="font-mono">NEXT_PUBLIC_API_URL</code> (default localhost:8000).
+            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 mb-4 text-xs font-medium text-rose-800 flex items-center justify-between gap-3">
+              <span>
+                API Error: {apiError} — backend (<code className="font-mono">{API_BASE}</code>) may be redeploying or temporarily unreachable.
+              </span>
+              <button
+                type="button"
+                onClick={refreshActiveTab}
+                className="px-2.5 py-1 rounded bg-rose-700 hover:bg-rose-800 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+              >
+                Retry
+              </button>
             </div>
           )}
 

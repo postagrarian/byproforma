@@ -1,14 +1,34 @@
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 
 async function mandyFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}/mandy${path}`, {
-    cache: 'no-store',
-    ...init,
-  })
-  if (!res.ok) {
-    throw new Error(`Mandy API ${res.status}: ${res.statusText}`)
+  const method = (init?.method || 'GET').toUpperCase()
+  const maxAttempts = method === 'GET' ? 3 : 1
+  let lastErr: unknown
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      const res = await fetch(`${API_BASE}/mandy${path}`, {
+        cache: 'no-store',
+        ...init,
+      })
+      if (res.ok) {
+        return res.json()
+      }
+      if (attempt < maxAttempts - 1 && (res.status === 502 || res.status === 503 || res.status === 504)) {
+        await new Promise((r) => setTimeout(r, 900 * (attempt + 1)))
+        continue
+      }
+      throw new Error(`Mandy API ${res.status}: ${res.statusText}`)
+    } catch (err) {
+      lastErr = err
+      const isNetworkErr = err instanceof TypeError
+      if (attempt < maxAttempts - 1 && isNetworkErr) {
+        await new Promise((r) => setTimeout(r, 900 * (attempt + 1)))
+        continue
+      }
+      throw err
+    }
   }
-  return res.json()
+  throw lastErr instanceof Error ? lastErr : new Error('Failed to fetch Mandy API')
 }
 
 export interface MandySummary {
