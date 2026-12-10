@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from services.mandy.bundling import build_entity_bundles
 from services.mandy.fidelity import compute_fidelity_score
 from services.mandy.models import normalize_name
+from services.mandy.utils import is_noisy_signal_headline
 from services.mandy.store_backends import (
     SqliteBackend,
     SupabaseBackend,
@@ -205,7 +206,22 @@ class MandyStore:
         event_type: Optional[str] = None,
         limit: int = 50,
     ) -> List[Dict[str, Any]]:
-        return self._impl.get_events(institution_id=institution_id, event_type=event_type, limit=limit)
+        raw = self._impl.get_events(
+            institution_id=institution_id,
+            event_type=event_type,
+            limit=min(400, max(limit * 2, limit)),
+        )
+        filtered = [
+            e
+            for e in raw
+            if not is_noisy_signal_headline(
+                e.get("headline") or "",
+                e.get("snippet") or "",
+                e.get("source_publication") or "",
+            )
+            and not (e.get("event_type") == "news" and float(e.get("confidence") or 1.0) <= 0.30)
+        ]
+        return filtered[:limit]
 
     def get_dossier(self, institution_id: str) -> Optional[Dict[str, Any]]:
         inst = self.get_institution(institution_id)

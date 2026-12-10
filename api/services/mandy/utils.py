@@ -52,3 +52,29 @@ def safe_int(val: Any) -> Optional[int]:
 
 _safe_float = safe_float
 _safe_int = safe_int
+
+_SIGNAL_NOISE_RE = re.compile(
+    r"(\b(hiring|job posting|job blast|open position|careers?|making moves|chief information officer"
+    r"|healthcare it|govtech|orbie|cybersecurity|deputy cio for technology|it news|union transit"
+    r"|fair contract|cfa institute|tpa rfp|recordkeeper rfp|audit rfp|product strategy head"
+    r"|institutional client group|partnerships leader|head of insurance|head of ai|new president"
+    r"|president,\s*ceo|reshuffles? senior)\b"
+    r"|\bcto\b"
+    r"|\b(uk market|pensiondanmark|australiansuper|future fund|canada taps)\b"
+    r"|£"
+    r"|\b(advisor|consulting firm|ocio firm|asset manager|investment firm|investment manager)\s+(hires?|names?|appoints?|taps?|promotes?)\b"
+    r"|^(pgim|ifm investors|tiff|janus henderson|blackrock|mercer|aon|wtw|russell|callan|nepc|meketa|cambridge|goldman sachs|morgan stanley|j\.?p\.?\s*morgan|fidelity|segal|rvk|commonfund|verus|wilshire)\s+(im\s+)?(hires?|names?|appoints?|taps?|promotes?|reshuffles?)\b)",
+    re.IGNORECASE,
+)
+
+
+def is_noisy_signal_headline(
+    headline: str,
+    snippet: str = "",
+    source_publication: str = "",
+) -> bool:
+    """Return True for job listings, IT CIO news, vendor internal staffing, and non-US noise."""
+    blob = f"{headline or ''} {snippet or ''} {source_publication or ''}".strip()
+    if not blob:
+        return True
+    return bool(_SIGNAL_NOISE_RE.search(blob))

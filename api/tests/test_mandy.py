@@ -617,6 +617,34 @@ class TestMandyPipeline(unittest.TestCase):
         self.assertEqual(res["items"][0]["title"], "FY2025 Annual Investment Report")
         self.assertEqual(res["items"][1]["report_date"], "2023-11")
 
+    def test_signal_noise_filtering_for_jobs_and_vendor_staffing(self) -> None:
+        from services.mandy.utils import is_noisy_signal_headline
+        from services.mandy.web_intel import classify_headline
+
+        noisy = [
+            ("City of Austin Hiring CTO, Deputy CIO for Technology Services", "GovTech"),
+            ("PGIM hires Blackstone, AIG veteran for new head of insurance and strategic partnerships role", "Pensions & Investments"),
+            ("Mid-Atlantic Advisor Hires Senior Investment Consultant", "FIN News"),
+            ("Southwest 457 To Issue TPA RFP", "FIN News"),
+            ("BlackRock hires Goldman exec to head OCIO unit", "Pensions & Investments"),
+        ]
+        for hl, pub in noisy:
+            self.assertTrue(is_noisy_signal_headline(hl, "", pub), f"Expected noise: {hl}")
+            ev_type, conf, _, _ = classify_headline(hl)
+            self.assertEqual(ev_type, "news")
+            self.assertLessEqual(conf, 0.25)
+
+        real_signals = [
+            ("Eli Lilly and Co. Selects Goldman Sachs for $25B OCIO Mandate", "ocio_hire"),
+            ("McKnight Foundation Taps First CIO", "cio_change"),
+            ("San Luis Obispo County Pension Trust plans consultant RFP", "rfp"),
+        ]
+        for hl, expected in real_signals:
+            self.assertFalse(is_noisy_signal_headline(hl))
+            ev_type, conf, _, _ = classify_headline(hl)
+            self.assertEqual(ev_type, expected)
+            self.assertGreater(conf, 0.7)
+
 
 if __name__ == "__main__":
     unittest.main()

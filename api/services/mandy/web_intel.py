@@ -25,6 +25,7 @@ from services.mandy.models import (
     match_known_firms,
 )
 from services.mandy.store import API_DIR
+from services.mandy.utils import is_noisy_signal_headline
 
 load_dotenv(API_DIR / ".env")
 
@@ -97,6 +98,8 @@ def parse_rss_date(raw: Optional[str]) -> Optional[str]:
 
 
 def classify_headline(headline: str, snippet: str = "") -> Tuple[str, float, List[str], Optional[float]]:
+    if is_noisy_signal_headline(headline, snippet):
+        return "news", 0.20, [], None
     text = f"{headline} {snippet}".strip()
     low = text.lower()
     entities = match_known_firms(text)
@@ -680,7 +683,7 @@ class WebIntelAgent(BaseAgent):
                 seen_headlines.add(hl_key)
 
                 ev_type, conf, entities, size_usd = classify_headline(hl, it["snippet"])
-                if ev_type == "news" and not entities:
+                if conf <= 0.25 or (ev_type == "news" and not entities):
                     continue
 
                 inst_match = self.store.find_institution_by_name_match(f"{hl} {it['snippet']}")
@@ -779,9 +782,9 @@ class WebIntelAgent(BaseAgent):
             if core_tokens and not any(tok in comb_low for tok in core_tokens[:3]):
                 continue
             ev_type, conf, entities, size_usd = classify_headline(hl, it["snippet"])
-            if ev_type == "news" and not entities and not any(
+            if conf <= 0.25 or (ev_type == "news" and not entities and not any(
                 k in comb_low for k in ("ocio", "consultant", "rfp", "cio", "chief investment", "investment committee")
-            ):
+            )):
                 continue
             events.append(
                 MandateEventRecord(
