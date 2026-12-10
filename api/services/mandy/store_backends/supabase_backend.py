@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -55,6 +56,27 @@ class SupabaseBackend:
         with self._lock:
             sb_mod._client = None
             self._sb = sb_mod.get_client()
+
+    # ── Shared profile filter index ─────────────────────────────────────────
+    # ocio/consultant/has_rfp/q filters match against profile text in Python;
+    # a short-TTL snapshot means one table scan serves all filters instead of
+    # one scan per request. Filter staleness ≤ TTL after an enriching write.
+    _PROFILE_INDEX_TTL_S = 120.0
+    _profile_index_cache: Optional[Tuple[float, List[Dict[str, Any]]]] = None
+    _PROFILE_INDEX_COLUMNS = (
+        "institution_id, current_ocio, investment_consultant, "
+        "custodian, incumbent_managers, active_rfp"
+    )
+
+    def _get_profile_index(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            cached = self._profile_index_cache
+            if cached and (time.monotonic() - cached[0]) < self._PROFILE_INDEX_TTL_S:
+                return cached[1]
+        rows = self._select_all("mandy_intel_profiles", self._PROFILE_INDEX_COLUMNS)
+        with self._lock:
+            self._profile_index_cache = (time.monotonic(), rows)
+        return rows
 
     def _call(self, fn):
         try:
@@ -299,10 +321,7 @@ class SupabaseBackend:
     ) -> Tuple[List[Dict[str, Any]], int]:
         matched_profile_ids: Optional[set] = None
         if ocio or consultant or has_rfp is True:
-            all_profs = self._select_all(
-                "mandy_intel_profiles",
-                "institution_id, current_ocio, investment_consultant, custodian, incumbent_managers, active_rfp",
-            )
+            all_profs = self._get_profile_index()
             matched_profile_ids = set()
             for p in all_profs:
                 if ocio and ocio.lower() not in (p.get("current_ocio") or "").lower():
@@ -318,10 +337,7 @@ class SupabaseBackend:
         q_profile_ids: List[str] = []
         if q:
             ql = q.lower()
-            all_profs = self._select_all(
-                "mandy_intel_profiles",
-                "institution_id, current_ocio, investment_consultant, custodian, incumbent_managers",
-            )
+            all_profs = self._get_profile_index()
             for p in all_profs:
                 blob = " ".join(
                     [
