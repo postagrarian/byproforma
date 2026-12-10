@@ -259,6 +259,22 @@ def list_mandy_competitors(limit: int = Query(60, ge=1, le=200)):
     return _store().get_competitors(limit=limit)
 
 
+@router.get("/reports")
+def list_mandy_report_pdfs(
+    segment: Optional[str] = None,
+    q: Optional[str] = None,
+    parsed_only: bool = False,
+    limit: int = Query(200, ge=1, le=500),
+):
+    """Investment report PDFs discovered during enrichment, sorted by recency."""
+    return _store().get_report_pdfs(
+        segment=segment,
+        q=q,
+        parsed_only=parsed_only,
+        limit=limit,
+    )
+
+
 @router.get("/insights")
 def list_mandy_insights(
     category: Optional[str] = None,

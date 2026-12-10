@@ -3,6 +3,7 @@ from __future__ import annotations
 from services.mandy.store_backends.analytics import (
     aggregate_competitors,
     aggregate_insights,
+    aggregate_report_pdfs,
     aggregate_summary_from_rows,
 )
 from services.mandy.store_backends.sqlite_backend import SqliteBackend
@@ -13,5 +14,6 @@ __all__ = [
     "SupabaseBackend",
     "aggregate_competitors",
     "aggregate_insights",
+    "aggregate_report_pdfs",
     "aggregate_summary_from_rows",
 ]

@@ -434,6 +434,18 @@ class SupabaseBackend:
         inst_map = {r["id"]: r for r in insts}
         return [(inst_map[p["institution_id"]], p) for p in profs if p["institution_id"] in inst_map]
 
+    def get_report_pdfs_rows(self) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
+        insts = self._select_all(
+            "mandy_institutions",
+            "id, name, segment, sub_segment, state, aum_usd, last_enriched_at",
+        )
+        profs = self._select_all(
+            "mandy_intel_profiles",
+            "institution_id, current_ocio, investment_consultant, citations, updated_at",
+        )
+        inst_map = {r["id"]: r for r in insts}
+        return [(inst_map[p["institution_id"]], p) for p in profs if p["institution_id"] in inst_map]
+
     def get_all_enriched_pairs(self) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
         insts = self._select_all("mandy_institutions", "*")
         profs = self._select_all("mandy_intel_profiles", "*")

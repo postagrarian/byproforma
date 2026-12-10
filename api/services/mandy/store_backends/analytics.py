@@ -489,3 +489,130 @@ def aggregate_insights(
         "peer_benchmarks": benchmarks_by_seg,
         "items": items[:limit],
     }
+
+
+_YM_PATH_RE = re.compile(r"/(20[0-2]\d)[/-](0[1-9]|1[0-2])(?:/|$|\b)")
+_YEAR_RE = re.compile(r"\b(20[0-2]\d)\b")
+
+
+def _extract_report_recency(as_of: Optional[str], title: str, url: str) -> Tuple[Optional[int], Optional[str], str]:
+    """Extract (report_year, report_date_label, sort_key) from citation metadata, title, and URL."""
+    for text in (as_of or "", url, title):
+        m_ym = _YM_PATH_RE.search(text)
+        if m_ym:
+            yr, mo = int(m_ym.group(1)), m_ym.group(2)
+            label = f"{yr}-{mo}"
+            return yr, label, f"{yr}-{mo}-00"
+    years: List[int] = []
+    for text in (as_of or "", title, url):
+        for m in _YEAR_RE.finditer(text):
+            years.append(int(m.group(1)))
+    if years:
+        # Prefer the most recent plausible report year (capped at 2029)
+        yr = max(years)
+        return yr, str(yr), f"{yr}-00-00"
+    return None, None, ""
+
+
+def _is_pdf_citation(cit: Dict[str, Any]) -> bool:
+    url = (cit.get("url") or "").strip().lower()
+    if not url.startswith("http"):
+        return False
+    field = (cit.get("field") or "").lower()
+    source = (cit.get("source") or "").lower()
+    if field == "asset_allocation_pdf":
+        return True
+    if ".pdf" in url or "application/pdf" in url or "documentpdf" in url or "archive.aspx" in url:
+        return True
+    if "institutional pdf" in source or "website pdf" in source:
+        return True
+    return False
+
+
+def aggregate_report_pdfs(
+    rows: List[Tuple[Dict[str, Any], Dict[str, Any]]],
+    segment: Optional[str] = None,
+    q: Optional[str] = None,
+    parsed_only: bool = False,
+    limit: int = 200,
+) -> Dict[str, Any]:
+    """Aggregate investment report PDFs discovered during enrichment, sorted by recency."""
+    merged: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    ql = (q or "").strip().lower()
+
+    for inst, prof in rows:
+        seg = inst.get("segment") or "unknown"
+        if segment and seg != segment:
+            continue
+        iid = inst["id"]
+        discovered_at = inst.get("last_enriched_at") or prof.get("updated_at") or ""
+
+        for cit in prof.get("citations") or []:
+            if not isinstance(cit, dict) or not _is_pdf_citation(cit):
+                continue
+            url = (cit.get("url") or "").strip()
+            field = cit.get("field") or ""
+            source = cit.get("source") or ""
+            val = (cit.get("value") or "").strip()
+            is_parsed = field == "asset_allocation_pdf" or "pdf pp." in source.lower()
+
+            key = (iid, url)
+            existing = merged.get(key)
+            if existing:
+                if is_parsed:
+                    existing["parsed_intel"] = True
+                    existing["source"] = source or existing["source"]
+                if val and field == "discovered_pdf":
+                    existing["title"] = val
+                continue
+
+            title = val if field != "asset_allocation_pdf" and val else (url.rsplit("/", 1)[-1] or "Investment Report PDF")
+            rep_yr, rep_label, sort_key = _extract_report_recency(cit.get("as_of"), title, url)
+            merged[key] = {
+                "institution_id": iid,
+                "institution_name": inst.get("name") or iid,
+                "segment": seg,
+                "sub_segment": inst.get("sub_segment"),
+                "state": inst.get("state"),
+                "aum_usd": inst.get("aum_usd"),
+                "current_ocio": prof.get("current_ocio"),
+                "investment_consultant": prof.get("investment_consultant"),
+                "title": title,
+                "url": url,
+                "source": source or "PDF Discovery",
+                "parsed_intel": is_parsed,
+                "report_year": rep_yr,
+                "report_date": rep_label,
+                "discovered_at": discovered_at,
+                "_sort_key": sort_key,
+            }
+
+    items = list(merged.values())
+    if parsed_only:
+        items = [x for x in items if x["parsed_intel"]]
+    if ql:
+        items = [
+            x
+            for x in items
+            if ql in (x["institution_name"] or "").lower()
+            or ql in (x["title"] or "").lower()
+            or ql in (x["url"] or "").lower()
+            or ql in (x.get("current_ocio") or "").lower()
+            or ql in (x.get("investment_consultant") or "").lower()
+        ]
+
+    items.sort(
+        key=lambda x: (x["_sort_key"], str(x.get("discovered_at") or ""), float(x.get("aum_usd") or 0.0)),
+        reverse=True,
+    )
+    for x in items:
+        x.pop("_sort_key", None)
+
+    parsed_count = sum(1 for x in items if x["parsed_intel"])
+    inst_count = len({x["institution_id"] for x in items})
+    return {
+        "total": len(items),
+        "parsed_count": parsed_count,
+        "institution_count": inst_count,
+        "items": items[:limit],
+    }

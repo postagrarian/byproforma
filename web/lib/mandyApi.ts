@@ -435,6 +435,47 @@ export function getCompetitors(limit = 80) {
   return mandyFetch<MandyCompetitor[]>(`/competitors?limit=${limit}`)
 }
 
+export interface MandyReportPdf {
+  institution_id: string
+  institution_name: string
+  segment: string
+  sub_segment?: string | null
+  state?: string | null
+  aum_usd?: number | null
+  current_ocio?: string | null
+  investment_consultant?: string | null
+  title: string
+  url: string
+  source: string
+  parsed_intel: boolean
+  report_year?: number | null
+  report_date?: string | null
+  discovered_at?: string | null
+}
+
+export interface MandyReportPdfsResponse {
+  total: number
+  parsed_count: number
+  institution_count: number
+  items: MandyReportPdf[]
+}
+
+export function getReportPdfs(
+  params: {
+    segment?: string
+    q?: string
+    parsed_only?: boolean
+    limit?: number
+  } = {}
+) {
+  const qs = new URLSearchParams()
+  if (params.segment) qs.set('segment', params.segment)
+  if (params.q) qs.set('q', params.q)
+  if (params.parsed_only) qs.set('parsed_only', 'true')
+  qs.set('limit', String(params.limit ?? 250))
+  return mandyFetch<MandyReportPdfsResponse>(`/reports?${qs.toString()}`)
+}
+
 export function getInsights(
   params: {
     category?: string

@@ -557,6 +557,60 @@ class TestMandyPipeline(unittest.TestCase):
         callan = by_name["Callan"]
         self.assertEqual(callan["wins_by_role"]["consultant"], 1)
 
+    def test_report_pdfs_aggregation_sorted_by_recency(self) -> None:
+        from services.mandy.store_backends.analytics import aggregate_report_pdfs
+
+        rows = [
+            (
+                {
+                    "id": "ein:1",
+                    "name": "Alpha Endowment",
+                    "segment": "endowment_foundation",
+                    "state": "MA",
+                    "aum_usd": 500_000_000.0,
+                    "last_enriched_at": "2026-12-01T10:00:00Z",
+                },
+                {
+                    "current_ocio": "J.P. Morgan Asset Management",
+                    "citations": [
+                        {
+                            "field": "discovered_pdf",
+                            "value": "2023 Audited Financial Statements",
+                            "url": "https://alpha.org/wp-content/uploads/2023/11/2023-audit.pdf",
+                            "source": "Serper PDF Discovery",
+                        },
+                        {
+                            "field": "discovered_pdf",
+                            "value": "FY2025 Annual Investment Report",
+                            "url": "https://alpha.org/wp-content/uploads/2026/02/fy25-report.pdf",
+                            "source": "Serper PDF Discovery",
+                        },
+                        {
+                            "field": "asset_allocation_pdf",
+                            "value": "{'public_equity': 45.0}",
+                            "url": "https://alpha.org/wp-content/uploads/2026/02/fy25-report.pdf",
+                            "source": "PDF pp.[12] (FY2025 Annual Investment Report)",
+                        },
+                        {
+                            "field": "discovered_pdf",
+                            "value": "ProPublica Non-PDF Page",
+                            "url": "https://projects.propublica.org/nonprofits/organizations/1",
+                            "source": "Serper PDF Discovery",
+                        },
+                    ],
+                },
+            ),
+        ]
+
+        res = aggregate_report_pdfs(rows)
+        self.assertEqual(res["total"], 2)
+        self.assertEqual(res["parsed_count"], 1)
+        # Most recent (2026-02) must come first, and duplicate URLs merged with parsed_intel=True
+        self.assertEqual(res["items"][0]["report_date"], "2026-02")
+        self.assertTrue(res["items"][0]["parsed_intel"])
+        self.assertEqual(res["items"][0]["title"], "FY2025 Annual Investment Report")
+        self.assertEqual(res["items"][1]["report_date"], "2023-11")
+
 
 if __name__ == "__main__":
     unittest.main()

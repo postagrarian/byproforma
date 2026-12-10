@@ -610,6 +610,29 @@ class SqliteBackend:
             rows.append((d, prof))
         return rows
 
+    def get_report_pdfs_rows(self) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
+        with self.conn() as c:
+            raw_rows = c.execute(
+                """SELECT i.id, i.name, i.segment, i.sub_segment, i.state, i.aum_usd, i.last_enriched_at,
+                          p.current_ocio, p.investment_consultant, p.citations, p.updated_at
+                   FROM mandy_intel_profiles p
+                   JOIN mandy_institutions i ON i.id = p.institution_id"""
+            ).fetchall()
+        rows: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
+        for r in raw_rows:
+            d = dict(r)
+            prof = self.decode_row(
+                "mandy_intel_profiles",
+                {
+                    "current_ocio": d["current_ocio"],
+                    "investment_consultant": d["investment_consultant"],
+                    "citations": d["citations"],
+                    "updated_at": d["updated_at"],
+                },
+            )
+            rows.append((d, prof))
+        return rows
+
     def get_all_enriched_pairs(self) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
         with self.conn() as c:
             p_rows = c.execute("SELECT * FROM mandy_intel_profiles").fetchall()

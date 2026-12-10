@@ -15,6 +15,7 @@ from services.mandy.store_backends import (
     SupabaseBackend,
     aggregate_competitors,
     aggregate_insights,
+    aggregate_report_pdfs,
 )
 
 API_DIR = Path(__file__).resolve().parents[2]
@@ -352,6 +353,25 @@ class MandyStore:
         rows = self._impl.get_competitor_rows()
         events = self._impl.get_events(limit=500)
         return self._set_cached(cache_key, aggregate_competitors(rows, events=events, limit=limit))
+
+    def get_report_pdfs(
+        self,
+        segment: Optional[str] = None,
+        q: Optional[str] = None,
+        parsed_only: bool = False,
+        limit: int = 200,
+    ) -> Dict[str, Any]:
+        rows = self._get_cached("report_pdfs_rows")
+        if rows is None:
+            rows = self._impl.get_report_pdfs_rows()
+            self._set_cached("report_pdfs_rows", rows)
+        return aggregate_report_pdfs(
+            rows,
+            segment=segment,
+            q=q,
+            parsed_only=parsed_only,
+            limit=limit,
+        )
 
     def get_all_enriched_pairs(self) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
         cached = self._get_cached("enriched_pairs")

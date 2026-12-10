@@ -7,12 +7,14 @@ import {
   MandyEvent,
   MandyInsightsResponse,
   MandyInstitution,
+  MandyReportPdfsResponse,
   MandySummary,
   getActiveJobs,
   getCompetitors,
   getEvents,
   getInsights,
   getInstitutions,
+  getReportPdfs,
   getRuns,
   getSummary,
   triggerEnrich,
@@ -21,9 +23,10 @@ import CompetitorsTab from './CompetitorsTab'
 import DossierDrawer from './DossierDrawer'
 import InsightsTab from './InsightsTab'
 import ProspectsTab, { ProspectSortBy } from './ProspectsTab'
+import ReportsTab from './ReportsTab'
 import SignalsTab from './SignalsTab'
 
-type Tab = 'prospects' | 'insights' | 'competitors' | 'signals'
+type Tab = 'prospects' | 'insights' | 'competitors' | 'reports' | 'signals'
 
 function parseAumBand(band: string): { min_aum?: number; max_aum?: number } {
   if (band === '250_500') return { min_aum: 250_000_000, max_aum: 500_000_000 }
@@ -69,6 +72,13 @@ export default function MandyWorkspace() {
   // Signals filter
   const [eventTypeFilter, setEventTypeFilter] = useState('')
 
+  // Reports filter
+  const [reportsData, setReportsData] = useState<MandyReportPdfsResponse | null>(null)
+  const [reportSegment, setReportSegment] = useState('')
+  const [reportSearch, setReportSearch] = useState('')
+  const [debouncedReportQ, setDebouncedReportQ] = useState('')
+  const [reportParsedOnly, setReportParsedOnly] = useState(false)
+
   // Agent controls
   const [enrichLimit, setEnrichLimit] = useState(10)
   const [enrichSegment, setEnrichSegment] = useState('')
@@ -83,6 +93,13 @@ export default function MandyWorkspace() {
     }, 250)
     return () => window.clearTimeout(t)
   }, [searchQ])
+
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      setDebouncedReportQ(reportSearch.trim())
+    }, 250)
+    return () => window.clearTimeout(t)
+  }, [reportSearch])
 
   const loadSummaryAndRuns = useCallback(async () => {
     try {
@@ -166,6 +183,20 @@ export default function MandyWorkspace() {
     }
   }, [insightCategory, insightSeverity, insightSegment])
 
+  const loadReports = useCallback(async () => {
+    try {
+      const res = await getReportPdfs({
+        segment: reportSegment || undefined,
+        q: debouncedReportQ || undefined,
+        parsed_only: reportParsedOnly,
+        limit: 250,
+      })
+      setReportsData(res)
+    } catch {
+      // handled by summary banner
+    }
+  }, [reportSegment, debouncedReportQ, reportParsedOnly])
+
   useEffect(() => {
     loadSummaryAndRuns()
     loadInsights()
@@ -186,6 +217,10 @@ export default function MandyWorkspace() {
   useEffect(() => {
     if (tab === 'signals') loadEvents()
   }, [tab, loadEvents])
+
+  useEffect(() => {
+    if (tab === 'reports') loadReports()
+  }, [tab, loadReports])
 
   // Trust ONLY the live in-process job registry here: run-history rows can be
   // frozen at status='running' by a deploy restart, which previously kept this
@@ -221,6 +256,7 @@ export default function MandyWorkspace() {
     if (tab === 'prospects') loadProspects()
     if (tab === 'insights') loadInsights()
     if (tab === 'competitors') loadCompetitors()
+    if (tab === 'reports') loadReports()
     if (tab === 'signals') loadEvents()
   }
 
@@ -285,6 +321,7 @@ export default function MandyWorkspace() {
                   { id: 'prospects', label: 'Prospects Screener', count: summary?.total_institutions },
                   { id: 'insights', label: 'Peer Insights', count: insightsData?.total_insights },
                   { id: 'competitors', label: 'Competitor Matrix', count: competitors.length || undefined },
+                  { id: 'reports', label: 'Investment Reports', count: reportsData?.total },
                   { id: 'signals', label: 'Signals & Pipeline', count: summary?.total_events },
                 ] as const
               ).map((item) => {
@@ -349,6 +386,7 @@ export default function MandyWorkspace() {
                 {tab === 'prospects' && 'Institutional Prospect Screener'}
                 {tab === 'insights' && 'Multi-Year Competitive Insights & Peer Benchmarks'}
                 {tab === 'competitors' && 'Service Provider & Competitor Landscape'}
+                {tab === 'reports' && 'Investment Report PDFs (Sorted by Recency)'}
                 {tab === 'signals' && 'Market Signals & Multi-Agent Pipeline'}
               </h1>
             </div>
@@ -431,6 +469,19 @@ export default function MandyWorkspace() {
               setCompSearch={setCompSearch}
               compRole={compRole}
               setCompRole={setCompRole}
+              onSelectInstitution={(id) => setSelectedId(id)}
+            />
+          )}
+
+          {tab === 'reports' && (
+            <ReportsTab
+              reportsData={reportsData}
+              reportSegment={reportSegment}
+              setReportSegment={setReportSegment}
+              reportSearch={reportSearch}
+              setReportSearch={setReportSearch}
+              parsedOnly={reportParsedOnly}
+              setParsedOnly={setReportParsedOnly}
               onSelectInstitution={(id) => setSelectedId(id)}
             />
           )}
