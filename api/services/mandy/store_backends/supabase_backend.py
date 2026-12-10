@@ -112,7 +112,12 @@ class SupabaseBackend:
         if not rows:
             return 0
         now = _now_iso()
-        payload = [dict(r, updated_at=now) for r in rows]
+        # Postgres 21000: one INSERT..ON CONFLICT statement cannot touch the
+        # same key twice — collapse duplicates by conflict key (last wins).
+        dedup: Dict[str, Dict[str, Any]] = {}
+        for r in rows:
+            dedup[r["institution_id"]] = dict(r, updated_at=now)
+        payload = list(dedup.values())
         for i in range(0, len(payload), 100):
             chunk = payload[i : i + 100]
             self._call(
@@ -124,7 +129,11 @@ class SupabaseBackend:
         if not rows:
             return 0
         now = _now_iso()
-        payload = [dict(r, created_at=r.get("created_at") or now) for r in rows]
+        # Collapse duplicate event ids (same article via RSS + Serper) — see upsert_profiles.
+        dedup: Dict[str, Dict[str, Any]] = {}
+        for r in rows:
+            dedup[r["id"]] = dict(r, created_at=r.get("created_at") or now)
+        payload = list(dedup.values())
         for i in range(0, len(payload), 200):
             chunk = payload[i : i + 200]
             self._call(lambda sb, c=chunk: sb.table("mandy_mandate_events").upsert(c, on_conflict="id").execute())
@@ -134,7 +143,11 @@ class SupabaseBackend:
         if not rows:
             return 0
         now = _now_iso()
-        payload = [dict(r, updated_at=now) for r in rows]
+        # Collapse duplicate contact ids — see upsert_profiles.
+        dedup: Dict[str, Dict[str, Any]] = {}
+        for r in rows:
+            dedup[r["id"]] = dict(r, updated_at=now)
+        payload = list(dedup.values())
         for i in range(0, len(payload), 200):
             chunk = payload[i : i + 200]
             self._call(lambda sb, c=chunk: sb.table("mandy_contacts").upsert(c, on_conflict="id").execute())
