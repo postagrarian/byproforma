@@ -48,7 +48,9 @@ class MandyStore:
         self,
         sqlite_path: Optional[Path] = None,
         force_sqlite: bool = False,
-        cache_ttl_s: float = 30.0,
+        # 300s TTL: writes call invalidate_cache() anyway, so this only avoids
+        # cold rebuilds of summary/competitors/insights between idle periods.
+        cache_ttl_s: float = 300.0,
     ):
         self.backend = "sqlite" if (force_sqlite or not _use_supabase()) else "supabase"
         self.sqlite_path = Path(sqlite_path) if sqlite_path else DEFAULT_SQLITE_PATH

@@ -15,11 +15,39 @@ def _now_iso() -> str:
 class SupabaseBackend:
     """Supabase PostgREST backend with reconnect resilience on all calls and paginated reads."""
 
+    # Slim profile columns for list views — excludes heavy JSONB blobs
+    # (historical_filings, insights, dossier_summary, citations, peer_benchmarks).
+    LIST_PROFILE_COLUMNS = (
+        "institution_id, asset_allocation, active_rfp, current_ocio, "
+        "investment_consultant, funded_ratio_pct, estimated_fee_bps"
+    )
+
     def __init__(self) -> None:
         from db.supabase import get_client
 
         self._lock = threading.Lock()
         self._sb = get_client()
+        self._mark_stale_runs_interrupted()
+
+    def _mark_stale_runs_interrupted(self) -> None:
+        """Close out 'running' agent runs orphaned by deploys/restarts.
+
+        Without this, run rows frozen at status='running' make the UI believe
+        a pipeline is active forever and poll/refetch every 6 seconds.
+        Best-effort: never blocks startup.
+        """
+        try:
+            cutoff = datetime.now(timezone.utc).timestamp() - 6 * 3600
+            cutoff_iso = datetime.fromtimestamp(cutoff, tz=timezone.utc).isoformat()
+            self._call(
+                lambda sb: sb.table("mandy_agent_runs")
+                .update({"status": "interrupted", "error_message": "interrupted by process restart"})
+                .eq("status", "running")
+                .lt("started_at", cutoff_iso)
+                .execute()
+            )
+        except Exception:
+            pass
 
     def _reset_sb(self) -> None:
         import db.supabase as sb_mod
@@ -216,14 +244,14 @@ class SupabaseBackend:
         )
         return res.data[0] if res.data else None
 
-    def get_profiles_map(self, institution_ids: List[str]) -> Dict[str, Dict[str, Any]]:
+    def get_profiles_map(self, institution_ids: List[str], columns: str = "*") -> Dict[str, Dict[str, Any]]:
         if not institution_ids:
             return {}
         out: Dict[str, Dict[str, Any]] = {}
         for i in range(0, len(institution_ids), 200):
             chunk = institution_ids[i : i + 200]
             res = self._call(
-                lambda sb, c=chunk: sb.table("mandy_intel_profiles").select("*").in_("institution_id", c).execute()
+                lambda sb, c=chunk, col=columns: sb.table("mandy_intel_profiles").select(col).in_("institution_id", c).execute()
             )
             for p in res.data or []:
                 out[p["institution_id"]] = p
@@ -357,7 +385,7 @@ class SupabaseBackend:
             off += step
             remaining -= step
         ids = [x["id"] for x in items]
-        profs = self.get_profiles_map(ids) if ids else {}
+        profs = self.get_profiles_map(ids, columns=self.LIST_PROFILE_COLUMNS) if ids else {}
         merged = [{**inst, "profile": profs.get(inst["id"]) or None} for inst in items]
         return merged, (total if total is not None else len(merged))
 

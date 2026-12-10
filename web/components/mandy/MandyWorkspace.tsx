@@ -187,7 +187,10 @@ export default function MandyWorkspace() {
     if (tab === 'signals') loadEvents()
   }, [tab, loadEvents])
 
-  const isRunning = activeJobs.length > 0 || runs.some((r) => r.status === 'running')
+  // Trust ONLY the live in-process job registry here: run-history rows can be
+  // frozen at status='running' by a deploy restart, which previously kept this
+  // poll (and the table refetch) spinning forever.
+  const isRunning = activeJobs.length > 0
 
   useEffect(() => {
     if (!isRunning) return
