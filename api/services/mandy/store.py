@@ -350,7 +350,8 @@ class MandyStore:
         if cached is not None:
             return cached
         rows = self._impl.get_competitor_rows()
-        return self._set_cached(cache_key, aggregate_competitors(rows, limit=limit))
+        events = self._impl.get_events(limit=500)
+        return self._set_cached(cache_key, aggregate_competitors(rows, events=events, limit=limit))
 
     def get_all_enriched_pairs(self) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
         cached = self._get_cached("enriched_pairs")

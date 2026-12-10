@@ -580,8 +580,11 @@ class SqliteBackend:
     def get_competitor_rows(self) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
         with self.conn() as c:
             raw_rows = c.execute(
-                """SELECT i.id, i.name, i.segment, i.sub_segment, i.state, i.aum_usd, i.opportunity_score,
-                          p.current_ocio, p.investment_consultant, p.custodian, p.incumbent_managers, p.estimated_fee_bps
+                """SELECT i.id, i.name, i.segment, i.sub_segment, i.state, i.aum_usd, i.aum_as_of_year, i.opportunity_score,
+                          p.current_ocio, p.investment_consultant, p.custodian, p.incumbent_managers,
+                          p.estimated_fee_bps, p.total_fees_usd,
+                          p.return_1yr_pct, p.return_5yr_pct, p.return_10yr_pct, p.net_inv_yield_pct,
+                          p.historical_filings
                    FROM mandy_intel_profiles p
                    JOIN mandy_institutions i ON i.id = p.institution_id"""
             ).fetchall()
@@ -596,6 +599,12 @@ class SqliteBackend:
                     "custodian": d["custodian"],
                     "incumbent_managers": d["incumbent_managers"],
                     "estimated_fee_bps": d["estimated_fee_bps"],
+                    "total_fees_usd": d["total_fees_usd"],
+                    "return_1yr_pct": d["return_1yr_pct"],
+                    "return_5yr_pct": d["return_5yr_pct"],
+                    "return_10yr_pct": d["return_10yr_pct"],
+                    "net_inv_yield_pct": d["net_inv_yield_pct"],
+                    "historical_filings": d["historical_filings"],
                 },
             )
             rows.append((d, prof))

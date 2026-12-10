@@ -421,10 +421,15 @@ class SupabaseBackend:
         return aggregate_summary_from_rows(inst, profs, ev_cnt, ct_cnt, backend="supabase")
 
     def get_competitor_rows(self) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
-        insts = self._select_all("mandy_institutions", "id, name, segment, sub_segment, state, aum_usd, opportunity_score")
+        insts = self._select_all(
+            "mandy_institutions",
+            "id, name, segment, sub_segment, state, aum_usd, aum_as_of_year, opportunity_score",
+        )
         profs = self._select_all(
             "mandy_intel_profiles",
-            "institution_id, current_ocio, investment_consultant, custodian, incumbent_managers, estimated_fee_bps",
+            "institution_id, current_ocio, investment_consultant, custodian, incumbent_managers, "
+            "estimated_fee_bps, total_fees_usd, return_1yr_pct, return_5yr_pct, return_10yr_pct, "
+            "net_inv_yield_pct, historical_filings",
         )
         inst_map = {r["id"]: r for r in insts}
         return [(inst_map[p["institution_id"]], p) for p in profs if p["institution_id"] in inst_map]

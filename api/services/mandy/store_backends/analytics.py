@@ -1,6 +1,141 @@
 from __future__ import annotations
 
+import math
+import re
 from typing import Any, Dict, List, Optional, Tuple
+
+from services.mandy.insights import _annualized_return, analyze_provider_history
+
+_JPM_RE = re.compile(r"\bj\.?\s*p\.?\s*morgan\b|\bjpmorgan\b", re.IGNORECASE)
+
+AUM_TIER_ORDER = ("lt_250m", "250_500", "500_1000", "1000_2500", "2500_5000", "gt_5b")
+
+
+def is_jpmorgan(name: str) -> bool:
+    """Return True when a firm name refers to J.P. Morgan / JPMorgan."""
+    return bool(name and _JPM_RE.search(name))
+
+
+def _aum_tier(aum_usd: Optional[float]) -> str:
+    v = float(aum_usd or 0.0)
+    if v <= 0:
+        return "unknown"
+    if v < 250_000_000:
+        return "lt_250m"
+    if v < 500_000_000:
+        return "250_500"
+    if v < 1_000_000_000:
+        return "500_1000"
+    if v < 2_500_000_000:
+        return "1000_2500"
+    if v < 5_000_000_000:
+        return "2500_5000"
+    return "gt_5b"
+
+
+def _mean(vals: List[float], digits: int = 2) -> Optional[float]:
+    clean = [float(v) for v in vals if v is not None and not math.isnan(float(v))]
+    if not clean:
+        return None
+    return round(sum(clean) / len(clean), digits)
+
+
+def _compute_aum_growth(hist: List[Dict[str, Any]]) -> Tuple[Optional[float], Optional[float]]:
+    """Return (1Y YoY AUM growth %, multi-year AUM CAGR %) from sorted historical filings."""
+    pts = [
+        (int(h["year"]), float(h["aum_usd"]))
+        for h in hist
+        if h.get("year") and h.get("aum_usd") and float(h["aum_usd"]) > 0
+    ]
+    if len(pts) < 2:
+        return None, None
+    pts.sort(key=lambda x: x[0])
+    y_prev, a_prev = pts[-2]
+    y_last, a_last = pts[-1]
+    growth_1yr: Optional[float] = None
+    if y_last > y_prev and a_prev > 0:
+        g = ((a_last - a_prev) / a_prev) * 100.0
+        if -90.0 <= g <= 300.0:
+            growth_1yr = round(g, 2)
+
+    y_first, a_first = pts[0]
+    span = y_last - y_first
+    cagr: Optional[float] = None
+    if span >= 1 and a_first > 0 and a_last > 0:
+        c = ((a_last / a_first) ** (1.0 / span) - 1.0) * 100.0
+        if -75.0 <= c <= 150.0:
+            cagr = round(c, 2)
+    return growth_1yr, cagr
+
+
+def _extract_client_metrics(inst: Dict[str, Any], prof: Dict[str, Any]) -> Dict[str, Any]:
+    """Compute per-institution AUM growth, investment returns, and fee bps once."""
+    hist = sorted(
+        [h for h in (prof.get("historical_filings") or []) if h.get("year")],
+        key=lambda x: int(x["year"]),
+    )
+    aum_1y, aum_cagr = _compute_aum_growth(hist)
+
+    ret_1y = prof.get("return_1yr_pct")
+    if ret_1y is None:
+        hist_1y = [h["return_pct"] for h in hist if h.get("return_pct") is not None]
+        if hist_1y:
+            ret_1y = hist_1y[-1]
+    if ret_1y is not None and not (-50.0 < float(ret_1y) < 80.0):
+        ret_1y = None
+
+    ret_5y = prof.get("return_5yr_pct")
+    if ret_5y is None and len(hist) >= 2:
+        hist_rets = [h["return_pct"] for h in hist[-5:] if h.get("return_pct") is not None]
+        if len(hist_rets) >= 2:
+            ret_5y = _annualized_return(hist_rets)
+    if ret_5y is not None and not (-40.0 < float(ret_5y) < 60.0):
+        ret_5y = None
+
+    net_yield = prof.get("net_inv_yield_pct")
+    if net_yield is not None and not (-10.0 < float(net_yield) < 30.0):
+        net_yield = None
+
+    est_bps = prof.get("estimated_fee_bps")
+    if est_bps is not None:
+        est_bps = float(est_bps)
+        if not (0.0 < est_bps <= 500.0):
+            est_bps = None
+
+    return {
+        "aum_growth_1yr_pct": round(float(aum_1y), 2) if aum_1y is not None else None,
+        "aum_cagr_pct": round(float(aum_cagr), 2) if aum_cagr is not None else None,
+        "return_1yr_pct": round(float(ret_1y), 2) if ret_1y is not None else None,
+        "return_5yr_pct": round(float(ret_5y), 2) if ret_5y is not None else None,
+        "net_inv_yield_pct": round(float(net_yield), 2) if net_yield is not None else None,
+        "client_fee_bps": round(est_bps, 2) if est_bps is not None else None,
+        "hist": hist,
+    }
+
+
+def _aggregate_fee_buckets(
+    samples: List[Tuple[str, Optional[float], Optional[float]]],
+) -> Dict[str, Dict[str, Any]]:
+    """Group (bucket_key, fee_bps, fee_usd) into average fee bps and fee totals."""
+    buckets: Dict[str, Dict[str, Any]] = {}
+    for key, bps, fee_usd in samples:
+        if not key or key == "unknown":
+            continue
+        b = buckets.setdefault(key, {"bps_vals": [], "total_fees_usd": 0.0, "mandate_count": 0})
+        b["mandate_count"] += 1
+        if bps is not None:
+            b["bps_vals"].append(float(bps))
+        if fee_usd and fee_usd > 0:
+            b["total_fees_usd"] += float(fee_usd)
+    out: Dict[str, Dict[str, Any]] = {}
+    for key, b in buckets.items():
+        out[key] = {
+            "avg_fee_bps": _mean(b["bps_vals"], digits=1),
+            "fee_sample_n": len(b["bps_vals"]),
+            "mandate_count": b["mandate_count"],
+            "total_fees_usd": round(b["total_fees_usd"], 2),
+        }
+    return out
 
 
 def aggregate_summary_from_rows(
@@ -44,39 +179,119 @@ def aggregate_summary_from_rows(
     }
 
 
+_EVENT_ROLE_MAP = {
+    "ocio_hire": ("win", "ocio"),
+    "consultant_hire": ("win", "consultant"),
+    "manager_hire": ("win", "manager"),
+    "termination": ("loss", "manager"),
+}
+
+
+def _new_competitor_entry(firm: str) -> Dict[str, Any]:
+    return {
+        "name": firm,
+        "roles": set(),
+        "mandate_ids": set(),
+        "total_aum_usd": 0.0,
+        "total_fees_usd": 0.0,
+        "segments": {},
+        "clients": [],
+        "wins_by_role": {"ocio": 0, "consultant": 0, "manager": 0},
+        "losses_by_role": {"ocio": 0, "consultant": 0, "manager": 0},
+        "win_loss_events": [],
+        "_wl_keys": set(),
+    }
+
+
+def _infer_termination_role(headline: str) -> str:
+    low = (headline or "").lower()
+    if "ocio" in low or "outsourced cio" in low:
+        return "ocio"
+    if "consultant" in low:
+        return "consultant"
+    return "manager"
+
+
 def aggregate_competitors(
     rows: List[Tuple[Dict[str, Any], Dict[str, Any]]],
+    events: Optional[List[Dict[str, Any]]] = None,
     limit: int = 50,
 ) -> List[Dict[str, Any]]:
     agg: Dict[str, Dict[str, Any]] = {}
+    canonical_lookup: Dict[str, str] = {}
+
+    def _resolve_firm(firm: str) -> str:
+        clean = (firm or "").strip()
+        if not clean:
+            return ""
+        low = clean.lower()
+        return canonical_lookup.setdefault(low, clean)
+
+    def _get_entry(firm: str) -> Optional[Dict[str, Any]]:
+        resolved = _resolve_firm(firm)
+        if not resolved:
+            return None
+        return agg.setdefault(resolved, _new_competitor_entry(resolved))
+
+    def _record_wl(
+        firm: str,
+        outcome: str,
+        service_type: str,
+        year_or_date: str,
+        inst_id: Optional[str],
+        inst_name: Optional[str],
+        source: str,
+        counterparty: Optional[str] = None,
+        headline: Optional[str] = None,
+    ) -> None:
+        entry = _get_entry(firm)
+        if not entry:
+            return
+        dedupe_key = (outcome, service_type, str(year_or_date), str(inst_id or inst_name or ""), source)
+        if dedupe_key in entry["_wl_keys"]:
+            return
+        entry["_wl_keys"].add(dedupe_key)
+        bucket = "wins_by_role" if outcome == "win" else "losses_by_role"
+        if service_type in entry[bucket]:
+            entry[bucket][service_type] += 1
+        entry["win_loss_events"].append(
+            {
+                "outcome": outcome,
+                "service_type": service_type,
+                "date": str(year_or_date),
+                "institution_id": inst_id,
+                "institution_name": inst_name,
+                "counterparty": counterparty,
+                "source": source,
+                "headline": headline,
+            }
+        )
 
     def _record(
         firm: str,
         role: str,
         inst: Dict[str, Any],
+        metrics: Dict[str, Any],
         fee_usd: Optional[float] = None,
         codes: Optional[List[str]] = None,
     ) -> None:
-        firm = (firm or "").strip()
-        if not firm:
+        entry = _get_entry(firm)
+        if not entry:
             return
-        entry = agg.setdefault(
-            firm,
-            {
-                "name": firm,
-                "roles": set(),
-                "mandate_ids": set(),
-                "total_aum_usd": 0.0,
-                "total_fees_usd": 0.0,
-                "segments": {},
-                "clients": [],
-            },
-        )
         entry["roles"].add(role)
         iid = inst["id"]
+        aum = float(inst.get("aum_usd") or 0.0)
+        provider_fee_bps: Optional[float] = None
+        if fee_usd and fee_usd > 0 and aum > 0:
+            bps = (float(fee_usd) / aum) * 10000.0
+            if 0.0 < bps <= 500.0:
+                provider_fee_bps = round(bps, 1)
+        effective_fee_bps = provider_fee_bps
+        if effective_fee_bps is None and role in ("ocio", "consultant"):
+            effective_fee_bps = metrics.get("client_fee_bps")
+
         if iid not in entry["mandate_ids"]:
             entry["mandate_ids"].add(iid)
-            aum = float(inst.get("aum_usd") or 0.0)
             entry["total_aum_usd"] += aum
             seg = inst.get("segment") or "unknown"
             entry["segments"][seg] = entry["segments"].get(seg, 0) + 1
@@ -88,8 +303,17 @@ def aggregate_competitors(
                     "sub_segment": inst.get("sub_segment"),
                     "state": inst.get("state"),
                     "aum_usd": aum,
+                    "aum_tier": _aum_tier(aum),
                     "role": role,
                     "fee_usd": fee_usd,
+                    "provider_fee_bps": provider_fee_bps,
+                    "client_fee_bps": metrics.get("client_fee_bps"),
+                    "effective_fee_bps": effective_fee_bps,
+                    "aum_growth_1yr_pct": metrics.get("aum_growth_1yr_pct"),
+                    "aum_cagr_pct": metrics.get("aum_cagr_pct"),
+                    "return_1yr_pct": metrics.get("return_1yr_pct"),
+                    "return_5yr_pct": metrics.get("return_5yr_pct"),
+                    "net_inv_yield_pct": metrics.get("net_inv_yield_pct"),
                     "service_codes": codes or [],
                     "opportunity_score": inst.get("opportunity_score") or 0,
                 }
@@ -98,42 +322,122 @@ def aggregate_competitors(
             for c in entry["clients"]:
                 if c["id"] == iid and not c.get("fee_usd"):
                     c["fee_usd"] = fee_usd
+                    if provider_fee_bps is not None:
+                        c["provider_fee_bps"] = provider_fee_bps
+                        c["effective_fee_bps"] = provider_fee_bps
         if fee_usd and fee_usd > 0:
             entry["total_fees_usd"] += float(fee_usd)
 
     for inst, prof in rows:
+        metrics = _extract_client_metrics(inst, prof)
         if prof.get("current_ocio"):
-            _record(prof["current_ocio"], "ocio", inst)
+            _record(prof["current_ocio"], "ocio", inst, metrics)
         if prof.get("investment_consultant"):
-            _record(prof["investment_consultant"], "consultant", inst)
+            _record(prof["investment_consultant"], "consultant", inst, metrics)
         if prof.get("custodian"):
-            _record(prof["custodian"], "custodian", inst)
+            _record(prof["custodian"], "custodian", inst, metrics)
         for m in prof.get("incumbent_managers") or []:
             _record(
                 m.get("name") or m.get("raw_name") or "",
                 m.get("role") or "manager",
                 inst,
+                metrics,
                 fee_usd=m.get("fee_usd"),
                 codes=m.get("service_codes"),
+            )
+
+        # Filing-derived wins & losses across service types
+        prov_hist = analyze_provider_history(metrics["hist"])
+        for sw in prov_hist.get("ocio_switches") or []:
+            _record_wl(sw["to"], "win", "ocio", str(sw["year"]), inst["id"], inst["name"], "filing", counterparty=sw["from"])
+            _record_wl(sw["from"], "loss", "ocio", str(sw["year"]), inst["id"], inst["name"], "filing", counterparty=sw["to"])
+        for sw in prov_hist.get("consultant_switches") or []:
+            _record_wl(sw["to"], "win", "consultant", str(sw["year"]), inst["id"], inst["name"], "filing", counterparty=sw["from"])
+            _record_wl(sw["from"], "loss", "consultant", str(sw["year"]), inst["id"], inst["name"], "filing", counterparty=sw["to"])
+        for add in prov_hist.get("manager_additions") or []:
+            _record_wl(add["firm"], "win", "manager", str(add["year"]), inst["id"], inst["name"], "filing")
+        for rem in prov_hist.get("manager_removals") or []:
+            _record_wl(rem["firm"], "loss", "manager", str(rem["year"]), inst["id"], inst["name"], "filing")
+
+    # Trade-press mandate events (hires & terminations)
+    for ev in events or []:
+        ev_type = ev.get("event_type") or ""
+        if ev_type not in _EVENT_ROLE_MAP:
+            continue
+        outcome, svc_role = _EVENT_ROLE_MAP[ev_type]
+        if ev_type == "termination":
+            svc_role = _infer_termination_role(ev.get("headline") or "")
+        for firm in ev.get("entities_mentioned") or []:
+            if not isinstance(firm, str) or not firm.strip():
+                continue
+            _record_wl(
+                firm,
+                outcome,
+                svc_role,
+                ev.get("published_date") or "recent",
+                ev.get("institution_id"),
+                ev.get("institution_name"),
+                "press",
+                headline=ev.get("headline"),
             )
 
     out = []
     for entry in agg.values():
         clients = sorted(entry["clients"], key=lambda x: -(x.get("aum_usd") or 0.0))
+        aum_1y_vals = [c["aum_growth_1yr_pct"] for c in clients if c.get("aum_growth_1yr_pct") is not None]
+        aum_cagr_vals = [c["aum_cagr_pct"] for c in clients if c.get("aum_cagr_pct") is not None]
+        ret_1y_vals = [c["return_1yr_pct"] for c in clients if c.get("return_1yr_pct") is not None]
+        ret_5y_vals = [c["return_5yr_pct"] for c in clients if c.get("return_5yr_pct") is not None]
+        yield_vals = [c["net_inv_yield_pct"] for c in clients if c.get("net_inv_yield_pct") is not None]
+        fee_bps_vals = [c["effective_fee_bps"] for c in clients if c.get("effective_fee_bps") is not None]
+
+        fees_by_segment = _aggregate_fee_buckets(
+            [(c.get("segment") or "unknown", c.get("effective_fee_bps"), c.get("fee_usd")) for c in clients]
+        )
+        fees_by_aum_tier = _aggregate_fee_buckets(
+            [(c.get("aum_tier") or "unknown", c.get("effective_fee_bps"), c.get("fee_usd")) for c in clients]
+        )
+
+        total_wins = sum(entry["wins_by_role"].values())
+        total_losses = sum(entry["losses_by_role"].values())
+        wl_events = sorted(entry["win_loss_events"], key=lambda x: str(x.get("date") or ""), reverse=True)[:25]
+
         out.append(
             {
                 "name": entry["name"],
+                "is_jpmorgan": is_jpmorgan(entry["name"]),
                 "roles": sorted(entry["roles"]),
                 "mandate_count": len(entry["mandate_ids"]),
                 "total_aum_usd": round(entry["total_aum_usd"], 2),
                 "total_fees_usd": round(entry["total_fees_usd"], 2),
                 "segments": entry["segments"],
+                "wins_by_role": entry["wins_by_role"],
+                "losses_by_role": entry["losses_by_role"],
+                "total_wins": total_wins,
+                "total_losses": total_losses,
+                "net_wins": total_wins - total_losses,
+                "win_loss_events": wl_events,
+                "avg_aum_growth_1yr_pct": _mean(aum_1y_vals),
+                "avg_aum_cagr_pct": _mean(aum_cagr_vals),
+                "aum_growth_sample_n": len(aum_cagr_vals) or len(aum_1y_vals),
+                "avg_return_1yr_pct": _mean(ret_1y_vals),
+                "avg_return_5yr_pct": _mean(ret_5y_vals),
+                "avg_net_inv_yield_pct": _mean(yield_vals),
+                "performance_sample_n": max(len(ret_1y_vals), len(ret_5y_vals), len(yield_vals)),
+                "avg_fee_bps": _mean(fee_bps_vals, digits=1),
+                "fee_sample_n": len(fee_bps_vals),
+                "fees_by_segment": fees_by_segment,
+                "fees_by_aum_tier": fees_by_aum_tier,
                 "clients": clients,
             }
         )
 
-    out.sort(key=lambda x: (-x["mandate_count"], -x["total_aum_usd"]))
-    return out[:limit]
+    out.sort(key=lambda x: (-x["mandate_count"], -x["total_wins"], -x["total_aum_usd"]))
+    top = out[:limit]
+    top_names = {c["name"] for c in top}
+    # Always include J.P. Morgan entries so the spotlight firm is never truncated by limit.
+    jpm_extras = [c for c in out[limit:] if c["is_jpmorgan"] and c["name"] not in top_names]
+    return top + jpm_extras
 
 
 def aggregate_insights(

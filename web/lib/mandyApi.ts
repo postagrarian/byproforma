@@ -259,20 +259,80 @@ export interface MandyCompetitorClient {
   sub_segment?: string | null
   state?: string | null
   aum_usd: number
+  aum_tier?: string
   role: string
   fee_usd?: number | null
+  provider_fee_bps?: number | null
+  client_fee_bps?: number | null
+  effective_fee_bps?: number | null
+  aum_growth_1yr_pct?: number | null
+  aum_cagr_pct?: number | null
+  return_1yr_pct?: number | null
+  return_5yr_pct?: number | null
+  net_inv_yield_pct?: number | null
   service_codes?: string[]
   opportunity_score: number
 }
 
+export interface MandyWinLossEvent {
+  outcome: 'win' | 'loss'
+  service_type: 'ocio' | 'consultant' | 'manager' | string
+  date: string
+  institution_id?: string | null
+  institution_name?: string | null
+  counterparty?: string | null
+  source: 'filing' | 'press' | string
+  headline?: string | null
+}
+
+export interface MandyFeeBucket {
+  avg_fee_bps?: number | null
+  fee_sample_n: number
+  mandate_count: number
+  total_fees_usd: number
+}
+
 export interface MandyCompetitor {
   name: string
+  is_jpmorgan?: boolean
   roles: string[]
   mandate_count: number
   total_aum_usd: number
   total_fees_usd: number
   segments: Record<string, number>
+  wins_by_role?: Record<string, number>
+  losses_by_role?: Record<string, number>
+  total_wins?: number
+  total_losses?: number
+  net_wins?: number
+  win_loss_events?: MandyWinLossEvent[]
+  avg_aum_growth_1yr_pct?: number | null
+  avg_aum_cagr_pct?: number | null
+  aum_growth_sample_n?: number
+  avg_return_1yr_pct?: number | null
+  avg_return_5yr_pct?: number | null
+  avg_net_inv_yield_pct?: number | null
+  performance_sample_n?: number
+  avg_fee_bps?: number | null
+  fee_sample_n?: number
+  fees_by_segment?: Record<string, MandyFeeBucket>
+  fees_by_aum_tier?: Record<string, MandyFeeBucket>
   clients: MandyCompetitorClient[]
+}
+
+export const AUM_TIER_LABELS: Record<string, string> = {
+  lt_250m: '<$250M',
+  '250_500': '$250M–$500M',
+  '500_1000': '$500M–$1B',
+  '1000_2500': '$1B–$2.5B',
+  '2500_5000': '$2.5B–$5B',
+  gt_5b: '>$5B',
+}
+
+export function isJpmorganFirm(comp?: { name: string; is_jpmorgan?: boolean } | null): boolean {
+  if (!comp) return false
+  if (typeof comp.is_jpmorgan === 'boolean') return comp.is_jpmorgan
+  return /\bj\.?\s*p\.?\s*morgan\b|\bjpmorgan\b/i.test(comp.name)
 }
 
 export interface MandyAgentRun {

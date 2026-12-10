@@ -453,6 +453,110 @@ class TestMandyPipeline(unittest.TestCase):
                 self.assertEqual(r_dd.json()["status"], "started")
                 self.assertEqual(r_dd.json()["institution_id"], "dol:555666777:001")
 
+    def test_competitor_analytics_wins_losses_growth_fees_and_jpm_highlight(self) -> None:
+        from services.mandy.store_backends.analytics import aggregate_competitors, is_jpmorgan
+
+        self.assertTrue(is_jpmorgan("J.P. Morgan Asset Management"))
+        self.assertTrue(is_jpmorgan("Jp Morgan Investment Mgmt"))
+        self.assertTrue(is_jpmorgan("JPMorgan Chase"))
+        self.assertFalse(is_jpmorgan("Morgan Stanley (Graystone)"))
+
+        rows = [
+            (
+                {
+                    "id": "ein:100",
+                    "name": "Alpha Foundation",
+                    "segment": "endowment_foundation",
+                    "sub_segment": "foundation",
+                    "state": "NY",
+                    "aum_usd": 600_000_000.0,
+                    "opportunity_score": 82,
+                },
+                {
+                    "current_ocio": "J.P. Morgan Asset Management",
+                    "investment_consultant": "Callan",
+                    "estimated_fee_bps": 22.0,
+                    "return_1yr_pct": 9.5,
+                    "return_5yr_pct": 7.8,
+                    "incumbent_managers": [
+                        {"name": "BlackRock", "role": "manager", "fee_usd": 300_000.0}
+                    ],
+                    "historical_filings": [
+                        {"year": 2022, "aum_usd": 500_000_000.0, "ocio": "Mercer", "return_pct": 4.0},
+                        {"year": 2023, "aum_usd": 550_000_000.0, "ocio": "J.P. Morgan Asset Management", "return_pct": 8.0},
+                        {"year": 2024, "aum_usd": 600_000_000.0, "ocio": "J.P. Morgan Asset Management", "return_pct": 9.5},
+                    ],
+                },
+            ),
+            (
+                {
+                    "id": "dol:200:001",
+                    "name": "Beta Corp DB",
+                    "segment": "private_db",
+                    "sub_segment": "corporate_db",
+                    "state": "IL",
+                    "aum_usd": 1_500_000_000.0,
+                    "opportunity_score": 65,
+                },
+                {
+                    "current_ocio": "Mercer",
+                    "estimated_fee_bps": 16.0,
+                    "return_1yr_pct": 6.0,
+                    "return_5yr_pct": 5.5,
+                    "historical_filings": [
+                        {"year": 2023, "aum_usd": 1_400_000_000.0, "ocio": "Mercer"},
+                        {"year": 2024, "aum_usd": 1_500_000_000.0, "ocio": "Mercer"},
+                    ],
+                },
+            ),
+        ]
+        events = [
+            {
+                "event_type": "consultant_hire",
+                "headline": "Gamma Pension hires Callan",
+                "entities_mentioned": ["Callan"],
+                "published_date": "2026-01-15",
+                "institution_id": None,
+                "institution_name": "Gamma Pension",
+            },
+            {
+                "event_type": "termination",
+                "headline": "Delta Endowment terminates Mercer as OCIO",
+                "entities_mentioned": ["Mercer"],
+                "published_date": "2026-02-01",
+                "institution_id": None,
+                "institution_name": "Delta Endowment",
+            },
+        ]
+
+        comps_limited = aggregate_competitors(rows, events=events, limit=1)
+        self.assertIn("J.P. Morgan Asset Management", {c["name"] for c in comps_limited})
+
+        comps = aggregate_competitors(rows, events=events, limit=10)
+        by_name = {c["name"]: c for c in comps}
+
+        # J.P. Morgan must be included even when limit=2 and flagged is_jpmorgan=True
+        self.assertIn("J.P. Morgan Asset Management", by_name)
+        jpm = by_name["J.P. Morgan Asset Management"]
+        self.assertTrue(jpm["is_jpmorgan"])
+        self.assertEqual(jpm["wins_by_role"]["ocio"], 1)
+        self.assertEqual(jpm["losses_by_role"]["ocio"], 0)
+        self.assertEqual(jpm["net_wins"], 1)
+        self.assertAlmostEqual(jpm["avg_aum_growth_1yr_pct"], 9.09, places=1)
+        self.assertAlmostEqual(jpm["avg_return_5yr_pct"], 7.8, places=1)
+        self.assertAlmostEqual(jpm["avg_fee_bps"], 22.0, places=1)
+        self.assertIn("endowment_foundation", jpm["fees_by_segment"])
+        self.assertIn("500_1000", jpm["fees_by_aum_tier"])
+
+        # Mercer lost Alpha Foundation (filing) and Delta Endowment (press OCIO termination)
+        mercer = by_name["Mercer"]
+        self.assertFalse(mercer["is_jpmorgan"])
+        self.assertEqual(mercer["losses_by_role"]["ocio"], 2)
+
+        # Callan gained a consultant win from press event
+        callan = by_name["Callan"]
+        self.assertEqual(callan["wins_by_role"]["consultant"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
